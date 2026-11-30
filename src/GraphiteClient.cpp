@@ -7,6 +7,11 @@
 #include "caendaq/Log.hpp"
 
 #if defined(_WIN32)
+   // The Windows headers define min and max as macros unless told not to,
+   // which turns std::min below into a syntax error (MSVC C2589).
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
 #  include <winsock2.h>
 #  include <ws2tcpip.h>
 #  pragma comment(lib, "Ws2_32.lib")

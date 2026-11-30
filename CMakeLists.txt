@@ -394,7 +394,11 @@ option(CAENDAQ_BUILD_PYTHON "Build the pybind11 Python module" OFF)
 if(CAENDAQ_BUILD_PYTHON)
     find_package(pybind11 CONFIG REQUIRED)
     pybind11_add_module(caendaq_py python/bindings.cpp)
-    set_target_properties(caendaq_py PROPERTIES OUTPUT_NAME caendaq)
+    # The module is caendaq.<ext>. On Windows it also gets an import library,
+    # which would be caendaq.lib — the name of the static library above, in the
+    # same directory (LNK1114). Named apart; it has no effect elsewhere.
+    set_target_properties(caendaq_py PROPERTIES OUTPUT_NAME caendaq
+                                                ARCHIVE_OUTPUT_NAME caendaq_py)
     target_link_libraries(caendaq_py PRIVATE caendaq)
     # Exposed as caendaq.__version__ so runs record which build took the data.
     target_compile_definitions(caendaq_py PRIVATE
