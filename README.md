@@ -75,6 +75,10 @@ cmake --build build -j
 ```
 
 Needs just a C++17 compiler + threads (no external deps) for the mock backend.
+Builds with gcc and clang on Linux and macOS, and since 1.2.0 with MSVC on
+Windows (`pip install .` in a prompt with the C++ Build Tools). On Windows only
+the mock backend has been built and tested so far; the real-board backend needs
+CAEN's Windows libraries and has not been tried there.
 The real-board backend is **detected automatically**: install `libCAENDigitizer`
 **and** `jsoncpp` (the vendored driver uses it to parse register-config files)
 and it is compiled in. Add `-DCAENDAQ_WITH_CAEN=ON` to turn a missing CAEN
