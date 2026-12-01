@@ -74,6 +74,9 @@ PYBIND11_MODULE(caendaq, m) {
     m.attr("HAS_CAEN") = false;
 #endif
 
+    // The spectra take pileup= / saturated= (since 1.3.0): a caller can tell
+    // without parsing the version.
+    m.attr("HISTOGRAM_CLASSES") = true;
     // 2D PSD histogram geometry (x = qlong over [0, QLONG_MAX), y = PSD ratio [0,1]).
     m.attr("PSD_XBINS") = static_cast<int>(HistogramStore::kPsdXBins);
     m.attr("PSD_YBINS") = static_cast<int>(HistogramStore::kPsdYBins);
@@ -270,21 +273,31 @@ PYBIND11_MODULE(caendaq, m) {
            "from the hardware. Valid after prepare()/start().")
 
         // Spectra / waveform snapshots as numpy arrays.
-        .def("energy",  [](Daq& d, int b, int ch) { return toArray(d.histograms(b).energy(b, ch)); },
-             py::arg("board"), py::arg("channel"), "Energy spectrum (DPP-PHA), uint32 bins.")
-        .def("qshort",  [](Daq& d, int b, int ch) { return toArray(d.histograms(b).qshort(b, ch)); },
-             py::arg("board"), py::arg("channel"), "Short-gate charge spectrum (DPP-PSD).")
-        .def("qlong",   [](Daq& d, int b, int ch) { return toArray(d.histograms(b).qlong(b, ch)); },
-             py::arg("board"), py::arg("channel"), "Long-gate charge spectrum (DPP-PSD).")
-        .def("psd", [](Daq& d, int b, int ch) {
-                 auto flat = d.histograms(b).psd(b, ch);
+        // pileup / saturated: count events with that flag (an event with both
+        // only when both are). The spectra are kept apart by event class from
+        // the first event, so the choice applies to the whole run so far.
+        .def("energy",  [](Daq& d, int b, int ch, bool pu, bool sa) {
+                 return toArray(d.histograms(b).energy(b, ch, pu, sa)); },
+             py::arg("board"), py::arg("channel"), py::arg("pileup") = true,
+             py::arg("saturated") = true, "Energy spectrum (DPP-PHA), uint32 bins.")
+        .def("qshort",  [](Daq& d, int b, int ch, bool pu, bool sa) {
+                 return toArray(d.histograms(b).qshort(b, ch, pu, sa)); },
+             py::arg("board"), py::arg("channel"), py::arg("pileup") = true,
+             py::arg("saturated") = true, "Short-gate charge spectrum (DPP-PSD).")
+        .def("qlong",   [](Daq& d, int b, int ch, bool pu, bool sa) {
+                 return toArray(d.histograms(b).qlong(b, ch, pu, sa)); },
+             py::arg("board"), py::arg("channel"), py::arg("pileup") = true,
+             py::arg("saturated") = true, "Long-gate charge spectrum (DPP-PSD).")
+        .def("psd", [](Daq& d, int b, int ch, bool pu, bool sa) {
+                 auto flat = d.histograms(b).psd(b, ch, pu, sa);
                  const auto nx = static_cast<py::ssize_t>(HistogramStore::kPsdXBins);
                  const auto ny = static_cast<py::ssize_t>(HistogramStore::kPsdYBins);
                  if (flat.empty()) return py::array_t<std::uint32_t>(std::vector<py::ssize_t>{0, 0});
                  py::array_t<std::uint32_t> a(std::vector<py::ssize_t>{nx, ny});
                  std::memcpy(a.mutable_data(), flat.data(), flat.size() * sizeof(std::uint32_t));
                  return a;
-             }, py::arg("board"), py::arg("channel"),
+             }, py::arg("board"), py::arg("channel"), py::arg("pileup") = true,
+             py::arg("saturated") = true,
              "2D DPP-PSD histogram (uint32, shape [PSD_XBINS, PSD_YBINS]); empty until a PSD event.")
         .def("interval", [](Daq& d, int b, int ch) { return toArray(d.histograms(b).interval(b, ch)); },
              py::arg("board"), py::arg("channel"),

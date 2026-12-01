@@ -8,19 +8,24 @@ void HistogramStore::fill(const DecodedEvent& e) {
     std::lock_guard<std::mutex> lk(mtx_);
     Channel& c = ch_[key(e.board, e.channel)];
 
+    const std::size_t cls = (e.pileup ? 1u : 0u) | (e.satu ? 2u : 0u);
     if (e.energy) {
-        if (c.energy.empty()) c.energy.assign(kEnergyBins, 0);
-        if (e.energy < kEnergyBins) ++c.energy[e.energy];
+        auto& h = c.energy[cls];
+        if (h.empty()) h.assign(kEnergyBins, 0);
+        if (e.energy < kEnergyBins) ++h[e.energy];
     }
     if (e.qshort || e.qlong) {
-        if (c.qshort.empty()) c.qshort.assign(kQShortBins, 0);
-        if (c.qlong.empty())  c.qlong.assign(kQLongBins, 0);
-        if (e.qshort < kQShortBins) ++c.qshort[e.qshort];
-        ++c.qlong[e.qlong]; // qlong is 16-bit, always within kQLongBins
+        auto& qs = c.qshort[cls];
+        auto& ql = c.qlong[cls];
+        if (qs.empty()) qs.assign(kQShortBins, 0);
+        if (ql.empty()) ql.assign(kQLongBins, 0);
+        if (e.qshort < kQShortBins) ++qs[e.qshort];
+        ++ql[e.qlong]; // qlong is 16-bit, always within kQLongBins
 
         // 2D DPP-PSD histogram: x = qlong (charge), y = PSD ratio 1 - qs/ql.
         if (e.qlong > 0) {
-            if (c.psd.empty()) c.psd.assign(kPsdXBins * kPsdYBins, 0);
+            auto& p = c.psd[cls];
+            if (p.empty()) p.assign(kPsdXBins * kPsdYBins, 0);
             std::size_t xb = (static_cast<std::uint64_t>(e.qlong) * kPsdXBins) / kQLongMax;
             if (xb >= kPsdXBins) xb = kPsdXBins - 1;
             double ratio = 1.0 - static_cast<double>(e.qshort) / static_cast<double>(e.qlong);
@@ -28,7 +33,7 @@ void HistogramStore::fill(const DecodedEvent& e) {
             if (ratio > 1.0) ratio = 1.0;
             std::size_t yb = static_cast<std::size_t>(ratio * kPsdYBins);
             if (yb >= kPsdYBins) yb = kPsdYBins - 1;
-            ++c.psd[xb * kPsdYBins + yb];
+            ++p[xb * kPsdYBins + yb];
         }
     }
     if (e.timePs > 0) {
@@ -63,28 +68,46 @@ const HistogramStore::Channel* HistogramStore::find(std::uint16_t board, std::ui
     return it == ch_.end() ? nullptr : &it->second;
 }
 
-std::vector<std::uint32_t> HistogramStore::energy(std::uint16_t board, std::uint16_t ch) const {
-    std::lock_guard<std::mutex> lk(mtx_);
-    const Channel* c = find(board, ch);
-    return c ? c->energy : std::vector<std::uint32_t>{};
+std::vector<std::uint32_t> HistogramStore::sum(const Split& h, std::size_t bins,
+                                                bool pileup, bool saturated) {
+    bool seen = false;
+    for (const auto& v : h) seen = seen || !v.empty();
+    if (!seen) return {};
+    std::vector<std::uint32_t> out(bins, 0);
+    for (std::size_t cls = 0; cls < kClasses; ++cls) {
+        if (((cls & 1u) && !pileup) || ((cls & 2u) && !saturated)) continue;
+        const auto& v = h[cls];
+        for (std::size_t i = 0; i < v.size() && i < bins; ++i) out[i] += v[i];
+    }
+    return out;
 }
 
-std::vector<std::uint32_t> HistogramStore::qshort(std::uint16_t board, std::uint16_t ch) const {
+std::vector<std::uint32_t> HistogramStore::read(Split Channel::*which, std::size_t bins,
+                                                std::uint16_t board, std::uint16_t ch,
+                                                bool pileup, bool saturated) const {
     std::lock_guard<std::mutex> lk(mtx_);
     const Channel* c = find(board, ch);
-    return c ? c->qshort : std::vector<std::uint32_t>{};
+    return c ? sum(c->*which, bins, pileup, saturated) : std::vector<std::uint32_t>{};
 }
 
-std::vector<std::uint32_t> HistogramStore::qlong(std::uint16_t board, std::uint16_t ch) const {
-    std::lock_guard<std::mutex> lk(mtx_);
-    const Channel* c = find(board, ch);
-    return c ? c->qlong : std::vector<std::uint32_t>{};
+std::vector<std::uint32_t> HistogramStore::energy(std::uint16_t board, std::uint16_t ch,
+                                                  bool pileup, bool saturated) const {
+    return read(&Channel::energy, kEnergyBins, board, ch, pileup, saturated);
 }
 
-std::vector<std::uint32_t> HistogramStore::psd(std::uint16_t board, std::uint16_t ch) const {
-    std::lock_guard<std::mutex> lk(mtx_);
-    const Channel* c = find(board, ch);
-    return c ? c->psd : std::vector<std::uint32_t>{};
+std::vector<std::uint32_t> HistogramStore::qshort(std::uint16_t board, std::uint16_t ch,
+                                                  bool pileup, bool saturated) const {
+    return read(&Channel::qshort, kQShortBins, board, ch, pileup, saturated);
+}
+
+std::vector<std::uint32_t> HistogramStore::qlong(std::uint16_t board, std::uint16_t ch,
+                                                 bool pileup, bool saturated) const {
+    return read(&Channel::qlong, kQLongBins, board, ch, pileup, saturated);
+}
+
+std::vector<std::uint32_t> HistogramStore::psd(std::uint16_t board, std::uint16_t ch,
+                                               bool pileup, bool saturated) const {
+    return read(&Channel::psd, kPsdXBins * kPsdYBins, board, ch, pileup, saturated);
 }
 
 std::vector<std::uint32_t> HistogramStore::interval(std::uint16_t board, std::uint16_t ch) const {

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(CaenDAQ VERSION 1.2.0 LANGUAGES CXX)
+project(CaenDAQ VERSION 1.3.0 LANGUAGES CXX)
 
 # ---- Options ---------------------------------------------------------------
 # Tri-state, and AUTO by default: a machine with libCAENDigitizer installed gets
@@ -443,4 +443,10 @@ if(CAENDAQ_BUILD_TESTS)
     target_link_libraries(clock_sync_test PRIVATE caendaq)
     add_test(NAME clock_sync_test COMMAND clock_sync_test)
     set_tests_properties(clock_sync_test PROPERTIES TIMEOUT 30)
+
+    # Asserts the spectra are kept apart by event class and a read sums the
+    # classes asked for (pile-up / saturated left out after the fact).
+    add_executable(histogram_classes_test tests/histogram_classes_test.cpp)
+    target_link_libraries(histogram_classes_test PRIVATE caendaq)
+    add_test(NAME histogram_classes_test COMMAND histogram_classes_test)
 endif()

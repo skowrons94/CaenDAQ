@@ -124,6 +124,16 @@ vendored per-model bit tables (`vendor/rureader/`) and emits `DecodedEvent`s
 accumulates per-channel energy/qshort/qlong spectra + the latest waveform as
 plain integer arrays, with thread-safe snapshots — no ROOT on the C++ side.
 
+The energy, charge and PSD spectra are kept apart by event class — clean,
+pile-up, saturated, pile-up and saturated — so a viewer can leave pile-up or
+saturated events out of a spectrum for the whole run so far, not only from the
+moment it asks: `daq.energy(b, ch, pileup=False, saturated=True)` (the same for
+`qshort`, `qlong`, `psd`; the defaults give every event, and
+`caendaq.HISTOGRAM_CLASSES` says a build has this). A class's arrays are
+allocated on its first event: a channel that only sees clean events costs what
+it did before, one that sees all four classes up to four times as much (PHA
+128 KiB → 512 KiB, PSD 2.4 MiB → 9.5 MiB per channel).
+
 Run the tests: `cd build && ctest` (a crafted V1730 PSD aggregate is decoded and
 checked field-by-field).
 

@@ -7,6 +7,7 @@
 // are plain integer-bin arrays — no ROOT — so the Python side can wrap them in a
 // TH1 (or anything else) itself.
 //
+#include <array>
 #include <cstdint>
 #include <map>
 #include <mutex>
@@ -43,15 +44,30 @@ public:
         std::uint64_t satu   = 0;
     };
 
+    // The energy, charge and PSD spectra are kept apart by event class, so a
+    // viewer can leave pile-up or saturated events out of a spectrum after the
+    // fact, for the whole run so far: class = (pile-up ? 1 : 0) | (saturated ? 2 : 0).
+    // A class's arrays are allocated on its first event, so a channel that
+    // never sees pile-up or saturation costs what it did before the split.
+    static constexpr std::size_t kClasses = 4;
+
     void fill(const DecodedEvent& e);
 
     // Snapshots (copied under the lock). Empty vector if the channel is unseen.
-    std::vector<std::uint32_t> energy(std::uint16_t board, std::uint16_t ch) const;
-    std::vector<std::uint32_t> qshort(std::uint16_t board, std::uint16_t ch) const;
-    std::vector<std::uint32_t> qlong (std::uint16_t board, std::uint16_t ch) const;
+    // pileup / saturated: whether events with that flag are counted (an event
+    // with both flags only when both are). The defaults give every event.
+    // A channel with events, none of them of the classes asked for, gives a
+    // full-length array of zeros rather than an empty one.
+    std::vector<std::uint32_t> energy(std::uint16_t board, std::uint16_t ch,
+                                      bool pileup = true, bool saturated = true) const;
+    std::vector<std::uint32_t> qshort(std::uint16_t board, std::uint16_t ch,
+                                      bool pileup = true, bool saturated = true) const;
+    std::vector<std::uint32_t> qlong (std::uint16_t board, std::uint16_t ch,
+                                      bool pileup = true, bool saturated = true) const;
     // Flattened 2D PSD histogram (row-major, kPsdXBins rows × kPsdYBins cols).
     // Empty until the channel receives a PSD event.
-    std::vector<std::uint32_t> psd(std::uint16_t board, std::uint16_t ch) const;
+    std::vector<std::uint32_t> psd(std::uint16_t board, std::uint16_t ch,
+                                   bool pileup = true, bool saturated = true) const;
     // Time between consecutive hits (see kIntervalBins). Empty until two hits
     // with a known time have been seen.
     std::vector<std::uint32_t> interval(std::uint16_t board, std::uint16_t ch) const;
@@ -69,11 +85,14 @@ public:
     void reset();
 
 private:
+    // One spectrum per event class, each empty until that class is filled.
+    using Split = std::array<std::vector<std::uint32_t>, kClasses>;
+
     struct Channel {
-        std::vector<std::uint32_t> energy;
-        std::vector<std::uint32_t> qshort;
-        std::vector<std::uint32_t> qlong;
-        std::vector<std::uint32_t> psd;      // flattened kPsdXBins × kPsdYBins
+        Split energy;
+        Split qshort;
+        Split qlong;
+        Split psd;                           // flattened kPsdXBins × kPsdYBins
         std::vector<std::uint32_t> interval; // kIntervalBins, log axis
         std::int64_t               lastTimePs = -1;
         std::vector<std::int16_t>  lastWave;
@@ -87,6 +106,12 @@ private:
         return (static_cast<std::uint32_t>(board) << 16) | ch;
     }
     const Channel* find(std::uint16_t board, std::uint16_t ch) const; // caller holds lock
+    // Sum of the classes asked for; empty when no class has been filled.
+    static std::vector<std::uint32_t> sum(const Split& h, std::size_t bins,
+                                          bool pileup, bool saturated);
+    std::vector<std::uint32_t> read(Split Channel::*which, std::size_t bins,
+                                    std::uint16_t board, std::uint16_t ch,
+                                    bool pileup, bool saturated) const;
 
     mutable std::mutex          mtx_;
     std::map<std::uint32_t, Channel> ch_;
