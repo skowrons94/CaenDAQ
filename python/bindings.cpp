@@ -462,8 +462,11 @@ PYBIND11_MODULE(caendaq, m) {
              "Lossless mode: hits dropped because take_hits() was not called within "
              "stall_timeout_s (the consumer stalled or died).")
         .def("hits_untimed", [](Daq& d, int b) { return d.hits(b).untimed(); }, py::arg("board"),
-             "Hits not kept because they have no time (time_ps <= 0): no time "
-             "stamp recorded, or a board whose clock is unknown.")
+             "Hits not kept because they have no time stamp, or the board's clock "
+             "is unknown.")
+        .def("hits_waits", [](Daq& d, int b) { return d.hits(b).waits(); }, py::arg("board"),
+             "Lossless mode: times the decoder waited for take_hits() to make room "
+             "(the consumer held the readout). Dead time, not lost data.")
         .def("decode_holds", &Daq::decodeHolds, py::arg("board"),
              "Lossless mode: times the board's reader was held because the decoder "
              "was behind. Each is dead time at the board, not lost data.")
