@@ -102,6 +102,9 @@ public:
     // Raw blocks the decode tap skipped because it was behind. Their hits are
     // missing from the spectra and from hits() alike; the file has them.
     std::uint64_t      decodeDropped(int board) const;
+    // Times a lossless hit tap held this board's reader because the decode
+    // queue was full (each one a stretch of dead time; see DecodeStage).
+    std::uint64_t      decodeHolds(int board) const;
     // Events sent without a time stamp or energy word (see AggregateDecoder::incompleteCount).
     std::uint64_t      incompleteEvents(int board) const;
     // Board identity + firmware + the acquisition registers as actually read

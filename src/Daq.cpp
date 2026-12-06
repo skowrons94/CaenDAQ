@@ -222,6 +222,10 @@ bool Daq::start() {
 void Daq::stop() {
     if (!running_) return;
     if (stats_) { stats_->stop(); }
+    // Release every lossless hit tap before stopping any board: a board's stop
+    // joins its reader, which may be held by its own full decode queue, and
+    // that must not depend on the consumer still taking (see HitTap::close()).
+    for (auto& r : runners_) r->hits().close();
     // Stop the boards first (their readers stop pushing), then tear down the
     // shared writer so it drains everything already queued before closing.
     //
@@ -355,6 +359,10 @@ HitTap& Daq::hits(int board) {
 
 std::uint64_t Daq::decodeDropped(int board) const {
     return runners_.at(static_cast<std::size_t>(board))->decodeDropped();
+}
+
+std::uint64_t Daq::decodeHolds(int board) const {
+    return runners_.at(static_cast<std::size_t>(board))->decodeHolds();
 }
 
 std::uint64_t Daq::incompleteEvents(int board) const {

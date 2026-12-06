@@ -48,6 +48,18 @@ public:
         return true;
     }
 
+    // Producer side, lossless: waits as long as it takes for room. False only
+    // when the queue is (or gets) closed; nothing is counted as dropped then,
+    // the caller decides what a refused block means.
+    bool pushWait(BlockPtr block) {
+        std::unique_lock<std::mutex> lk(mtx_);
+        not_full_.wait(lk, [&] { return closed_ || q_.size() < capacity_; });
+        if (closed_) return false;
+        q_.push_back(std::move(block));
+        not_empty_.notify_one();
+        return true;
+    }
+
     // Consumer side. Blocks until a block is available or the queue is closed
     // and drained. Returns std::nullopt only when closed and empty.
     std::optional<BlockPtr> pop() {
@@ -83,6 +95,7 @@ public:
     }
 
     std::size_t   size() const { std::lock_guard<std::mutex> lk(mtx_); return q_.size(); }
+    bool          closed() const { std::lock_guard<std::mutex> lk(mtx_); return closed_; }
     std::uint64_t dropped() const { return dropped_.load(std::memory_order_relaxed); }
     std::uint64_t droppedBytes() const { return dropped_bytes_.load(std::memory_order_relaxed); }
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(CaenDAQ VERSION 1.3.0 LANGUAGES CXX)
+project(CaenDAQ VERSION 1.4.0 LANGUAGES CXX)
 
 # ---- Options ---------------------------------------------------------------
 # Tri-state, and AUTO by default: a machine with libCAENDigitizer installed gets
@@ -250,6 +250,7 @@ set(CAENDAQ_SOURCES
     src/AggregateDecoder.cpp
     src/HistogramStore.cpp
     src/DecodeStage.cpp
+    src/RunFileDecoder.cpp
     src/GraphiteClient.cpp
     src/StatsCollector.cpp
     src/Daq.cpp
@@ -449,4 +450,13 @@ if(CAENDAQ_BUILD_TESTS)
     add_executable(histogram_classes_test tests/histogram_classes_test.cpp)
     target_link_libraries(histogram_classes_test PRIVATE caendaq)
     add_test(NAME histogram_classes_test COMMAND histogram_classes_test)
+
+    # Asserts the lossless hit path: a full tap holds the decoder until a take,
+    # a dead consumer costs one stall timeout (counted), a full decode queue
+    # holds the reader instead of dropping, the stop never deadlocks, and the
+    # hits taken online equal the ones decoded offline from the written file.
+    add_executable(hits_lossless_test tests/hits_lossless_test.cpp)
+    target_link_libraries(hits_lossless_test PRIVATE caendaq)
+    add_test(NAME hits_lossless_test COMMAND hits_lossless_test)
+    set_tests_properties(hits_lossless_test PROPERTIES TIMEOUT 120)
 endif()

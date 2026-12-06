@@ -14,10 +14,12 @@
 #include <pybind11/numpy.h>
 #include <pybind11/stl.h>
 
+#include <chrono>
 #include <cstring>
 
 #include "caendaq/AggregateDecoder.hpp"
 #include "caendaq/Daq.hpp"
+#include "caendaq/RunFileDecoder.hpp"
 
 namespace py = pybind11;
 using namespace caendaq;
@@ -56,6 +58,91 @@ std::string dppName(DppType t) {
     }
 }
 
+// One record of decode_file(): mirrors FILE_HIT_DTYPE (packed).
+#pragma pack(push, 1)
+struct FileHit {
+    std::uint8_t  board;
+    std::int64_t  timePs;
+    std::uint16_t energy;
+    std::uint8_t  channel;
+    std::uint8_t  flags;
+    std::uint16_t qshort;
+};
+#pragma pack(pop)
+static_assert(sizeof(FileHit) == 15, "FileHit mirrors FILE_HIT_DTYPE");
+
+DppType dppFrom(const py::dict& d, DppType fallback) {
+    if (d.contains("dpp_code")) return static_cast<DppType>(d["dpp_code"].cast<std::uint32_t>());
+    if (d.contains("dpp_type")) {
+        const auto t = d["dpp_type"].cast<std::string>();
+        if (t.find("PSD") != std::string::npos) return DppType::PSD;
+        if (t.find("PHA") != std::string::npos) return DppType::PHA;
+        throw py::value_error("decode_file: unsupported dpp_type '" + t + "'");
+    }
+    return fallback;
+}
+
+py::array decodeFile(py::object pathsObj, py::object boardsObj) {
+    std::vector<std::string> paths;
+    py::module_ os = py::module_::import("os");
+    if (py::isinstance<py::str>(pathsObj) || py::hasattr(pathsObj, "__fspath__")) {
+        paths.push_back(os.attr("fspath")(pathsObj).cast<std::string>());
+    } else {
+        for (auto p : pathsObj) paths.push_back(os.attr("fspath")(p).cast<std::string>());
+    }
+    if (paths.empty()) throw py::value_error("decode_file: no file given");
+
+    bool hasHeader = false;
+    std::vector<BoardInfo> infos;
+    {
+        py::gil_scoped_release release;
+        for (const auto& d : RunFileDecoder::readHeader(paths.front(), &hasHeader))
+            infos.push_back(RunFileDecoder::boardInfoFromDef(d));
+    }
+    if (!boardsObj.is_none()) {
+        const auto list = boardsObj.cast<py::list>();
+        if (list.size() > infos.size()) infos.resize(list.size());
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            if (list[i].is_none()) continue;
+            const auto d = list[i].cast<py::dict>();
+            BoardInfo& bi = infos[i];
+            if (d.contains("model_name"))    bi.modelName   = d["model_name"].cast<std::string>();
+            if (d.contains("board_reg_id"))  bi.boardRegId  = d["board_reg_id"].cast<std::uint32_t>();
+            if (d.contains("ns_per_sample")) bi.nsPerSample = static_cast<std::uint8_t>(d["ns_per_sample"].cast<unsigned>());
+            bi.dppType = dppFrom(d, bi.dppType);
+        }
+    }
+    if (infos.empty())
+        throw py::value_error("decode_file: " + paths.front() +
+                              " has no header; pass boards=[{...}] describing each board");
+
+    RunFileDecoder dec(infos);
+    std::string error;
+    bool ok = false;
+    {
+        py::gil_scoped_release release;
+        ok = dec.decode(paths, &error);
+    }
+    if (!ok) throw py::value_error("decode_file: " + error);
+
+    const auto& hits = dec.hits();
+    const auto& boards = dec.boards();
+    py::module_ m = py::module_::import("caendaq");
+    py::array a(py::dtype(m.attr("FILE_HIT_DTYPE")), static_cast<py::ssize_t>(hits.size()));
+    auto* out = static_cast<FileHit*>(a.mutable_data());
+    for (std::size_t i = 0; i < hits.size(); ++i) {
+        FileHit r;
+        r.board   = boards[i];
+        r.timePs  = hits[i].timePs;
+        r.energy  = hits[i].energy;
+        r.channel = hits[i].channel;
+        r.flags   = hits[i].flags;
+        r.qshort  = hits[i].qshort;
+        std::memcpy(out + i, &r, sizeof r);
+    }
+    return a;
+}
+
 } // namespace
 
 PYBIND11_MODULE(caendaq, m) {
@@ -92,9 +179,33 @@ PYBIND11_MODULE(caendaq, m) {
         fields.append(py::make_tuple("energy", "<u2"));
         fields.append(py::make_tuple("channel", "u1"));
         fields.append(py::make_tuple("flags", "u1"));
-        fields.append(py::make_tuple("reserved", "<u4"));
+        fields.append(py::make_tuple("qshort", "<u2"));
+        fields.append(py::make_tuple("reserved", "<u2"));
         m.attr("HIT_DTYPE") = py::module_::import("numpy").attr("dtype")(fields);
     }
+    // numpy dtype of the records decode_file() returns: a hit plus the index
+    // of its board (DAQ add order, as in the file header). Packed, 15 bytes.
+    {
+        py::list fields;
+        fields.append(py::make_tuple("board", "u1"));
+        fields.append(py::make_tuple("time_ps", "<i8"));
+        fields.append(py::make_tuple("energy", "<u2"));
+        fields.append(py::make_tuple("channel", "u1"));
+        fields.append(py::make_tuple("flags", "u1"));
+        fields.append(py::make_tuple("qshort", "<u2"));
+        m.attr("FILE_HIT_DTYPE") = py::module_::import("numpy").attr("dtype")(fields);
+    }
+
+    m.def("decode_file", &decodeFile, py::arg("paths"), py::arg("boards") = py::none(),
+          "Decode one run's .caendat part files (a path or a list, in part order) "
+          "into a FILE_HIT_DTYPE array of every timed hit, with the decoder the "
+          "online path uses: for the same data the records equal what "
+          "take_hits() delivered, board by board and in the same order.\n\n"
+          "The board table comes from the first file's header, the model from "
+          "ns per sample (10: V1724, 4: V1725, 2: V1730). `boards` overrides it: "
+          "a list with one dict per board index (or None), keys as in "
+          "DAQ.board_info(): model_name, dpp_code or dpp_type, board_reg_id, "
+          "ns_per_sample. Needed for a V1720, or for a file without a header.");
 
     m.def("board_fail_meaning", []() {
         return std::string(
@@ -306,15 +417,30 @@ PYBIND11_MODULE(caendaq, m) {
 
         // ── Hits for online coincidences ───────────────────────────────────
         .def("enable_hits",
-             [](Daq& d, int b, bool on, std::size_t capacity) {
+             [](Daq& d, int b, bool on, std::size_t capacity, bool lossless, double stallTimeoutS) {
                  HitTap& t = d.hits(b);
+                 py::gil_scoped_release release;
                  if (capacity) t.setCapacity(capacity);
+                 t.setStallTimeout(std::chrono::milliseconds(
+                     static_cast<long long>(stallTimeoutS * 1000.0)));
+                 t.setLossless(lossless);
                  t.setEnabled(on);
              },
              py::arg("board"), py::arg("on") = true, py::arg("capacity") = 0,
+             py::arg("lossless") = false, py::arg("stall_timeout_s") = 30.0,
              "Start (or stop) keeping this board's hits for take_hits(). At most "
              "`capacity` hits are held between takes (0 keeps the default, about "
-             "a million = 16 MB); beyond that new hits are dropped and counted.")
+             "a million = 16 MB).\n\n"
+             "Best effort (lossless=False): beyond the capacity new hits are "
+             "dropped and counted (hits_dropped), and the decoder drops raw blocks "
+             "while behind (decode_dropped); the raw file has them.\n\n"
+             "lossless=True, for runs where the hits are the only record: when "
+             "full, the decoder waits for take_hits() and holds the board's reader "
+             "(dead time at the board, decode_holds), nothing is dropped. A wait "
+             "longer than stall_timeout_s gives up: hits that do not fit are "
+             "dropped and counted by hits_stalled, without further waiting, until "
+             "the next take_hits(). stop() never waits for a consumer: from the "
+             "stop on the hits are kept past the capacity, to be taken after it.")
         .def("take_hits",
              [](Daq& d, int b) {
                  std::vector<Hit> v;
@@ -331,7 +457,16 @@ PYBIND11_MODULE(caendaq, m) {
              "Every hit of the board since the last call, as a HIT_DTYPE array in "
              "decode order (time-ordered per channel, not across channels).")
         .def("hits_dropped", [](Daq& d, int b) { return d.hits(b).dropped(); }, py::arg("board"),
-             "Hits not kept because take_hits() was not called often enough.")
+             "Hits not kept because take_hits() was not called often enough (best effort).")
+        .def("hits_stalled", [](Daq& d, int b) { return d.hits(b).stalledDropped(); }, py::arg("board"),
+             "Lossless mode: hits dropped because take_hits() was not called within "
+             "stall_timeout_s (the consumer stalled or died).")
+        .def("hits_untimed", [](Daq& d, int b) { return d.hits(b).untimed(); }, py::arg("board"),
+             "Hits not kept because they have no time (time_ps <= 0): no time "
+             "stamp recorded, or a board whose clock is unknown.")
+        .def("decode_holds", &Daq::decodeHolds, py::arg("board"),
+             "Lossless mode: times the board's reader was held because the decoder "
+             "was behind. Each is dead time at the board, not lost data.")
         .def("decode_dropped", &Daq::decodeDropped, py::arg("board"),
              "Raw blocks the online decoder skipped while behind: missing from the "
              "spectra and hits, present in the file.")

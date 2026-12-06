@@ -161,11 +161,29 @@ up there at a glance.
 
 `enable_hits(board)` makes the decoder keep a 16-byte record per hit
 (`HIT_DTYPE`: `time_ps`, `energy` (PHA energy or PSD qlong), `channel`, `flags`
-(bit 0 pile-up, bit 1 saturated, bit 2 lost)); `take_hits(board)` returns
-everything since the previous call as a numpy array. It is off by default and
-bounded (about a million hits between two takes, ~16 MB; beyond that hits are
-dropped and counted by `hits_dropped`). Hits the decode tap skipped while behind
-are counted by `decode_dropped`. WebDAQ builds its coincidences from these.
+(bit 0 pile-up, bit 1 saturated, bit 2 lost), `qshort` (PSD short charge, 0 for
+PHA), `reserved`); `take_hits(board)` returns everything since the previous call
+as a numpy array. It is off by default and bounded (about a million hits between
+two takes, ~16 MB; beyond that hits are dropped and counted by `hits_dropped`).
+Hits the decode tap skipped while behind are counted by `decode_dropped`, hits
+without a time (not kept) by `hits_untimed`. WebDAQ builds its coincidences from
+these.
+
+`enable_hits(board, on=True, capacity=0, lossless=False, stall_timeout_s=30.0)`:
+with `lossless=True` (since 1.4.0), for runs that write no raw file, nothing is
+dropped. A full tap makes the decoder wait for `take_hits`, the decode queue then
+holds the board's reader, and the board's own memory fills: dead time, counted by
+`decode_holds`. A wait longer than `stall_timeout_s` gives up; hits that do not
+fit are then dropped at once, counted by `hits_stalled`, until the next take.
+`stop()` never waits for a consumer: from the stop on the tap keeps every hit
+past its capacity, to be taken after `stop()` returns.
+
+`caendaq.decode_file(paths, boards=None)` decodes a written run (a path or the
+part files in order) with the same decoder and returns `FILE_HIT_DTYPE` records
+(`board` index, then the hit fields without `reserved`), equal to what
+`take_hits` delivered for the same data. The board table comes from the file
+header, the model from ns per sample; pass `boards=[daq.board_info(i), ...]` for
+a V1720 or a part file without the header.
 
 ### Data on disk
 

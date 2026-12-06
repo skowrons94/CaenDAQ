@@ -116,6 +116,7 @@ public:
     bool          decoding()       const { return decodeStage_ != nullptr; }
     std::uint64_t eventsDecoded()  const { return decodeStage_ ? decodeStage_->eventsDecoded() : 0; }
     std::uint64_t decodeDropped()  const { return decodeStage_ ? decodeStage_->blocksDropped() : 0; }
+    std::uint64_t decodeHolds()    const { return decodeStage_ ? decodeStage_->readerHolds() : 0; }
     std::uint64_t boardFailures()  const { return decodeStage_ ? decodeStage_->boardFailures() : 0; }
     std::uint64_t incompleteEvents() const { return decodeStage_ ? decodeStage_->incompleteEvents() : 0; }
     // Hits for the coincidence builder (off until enabled; see HitTap).

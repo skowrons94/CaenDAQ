@@ -44,6 +44,7 @@ bool BoardRunner::start() {
 
 void BoardRunner::startReader() {
     if (readerThread_.joinable()) return;   // already up
+    hits_.open();
     if (decodeStage_) decodeStage_->start();
     readerThread_ = std::thread([this] { readerLoop(); });
 }
@@ -66,6 +67,11 @@ bool BoardRunner::arm() {
 void BoardRunner::stop() {
     if (!running_.exchange(false)) return; // not running / already stopped
 
+    // 0. A lossless hit tap stops waiting for its consumer: the decoder must be
+    //    able to drain into it below whether or not anybody is taking (the
+    //    hits are kept, not dropped; see HitTap::close()). Otherwise a reader
+    //    held by a full decode queue could keep the join below waiting.
+    hits_.close();
     // 1. Stop the board so no new data arrives.
     dgtz_->stop();
     // 2. Let the reader finish its current iteration and exit (it stops pushing
