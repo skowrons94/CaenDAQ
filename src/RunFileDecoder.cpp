@@ -87,7 +87,7 @@ std::size_t RunFileDecoder::feed(const char* data, std::size_t n, bool last) {
     decoder_.decode(data, used, [this](const DecodedEvent& e) {
         const std::uint8_t idx = indexOfReg_[e.board & 0x1Fu];
         if (idx == kNoBoard) return;
-        if (e.timePs > 0) {
+        if (e.timed) {
             hits_.push_back(HitTap::fromEvent(e));
             board_.push_back(idx);
         } else {

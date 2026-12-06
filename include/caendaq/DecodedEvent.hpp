@@ -27,6 +27,9 @@ struct DecodedEvent {
     bool          pileup   = false;
     bool          lost     = false;
     bool          satu     = false;
+    // A time was computed (time stamp present, clock known). timePs is then
+    // valid even when 0: the first tick of the run is a time like any other.
+    bool          timed    = false;
     WaveView      wave;            // wave.samples == nullptr when the event has no trace
 };
 

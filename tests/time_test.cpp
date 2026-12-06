@@ -105,6 +105,7 @@ int main() {
     {
         HistogramStore h;
         DecodedEvent e;
+        e.timed = true;
         e.channel = 3; e.energy = 10;
         e.timePs = 5'000'000;              h.fill(e);
         e.timePs = 5'000'000 + 1'000'000;  h.fill(e);

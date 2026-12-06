@@ -86,7 +86,7 @@ void countEvents(const BoardInfo& bi, const std::vector<BlockPtr>& blocks,
     dec.registerBoard(bi);
     timed = untimed = 0;
     for (const auto& b : blocks)
-        dec.decode(b->data(), b->size(), [&](const DecodedEvent& e) { (e.timePs > 0 ? timed : untimed)++; });
+        dec.decode(b->data(), b->size(), [&](const DecodedEvent& e) { (e.timed ? timed : untimed)++; });
 }
 
 std::vector<std::string> runFiles(const fs::path& dir) {

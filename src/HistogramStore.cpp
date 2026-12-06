@@ -36,7 +36,7 @@ void HistogramStore::fill(const DecodedEvent& e) {
             ++p[xb * kPsdYBins + yb];
         }
     }
-    if (e.timePs > 0) {
+    if (e.timed) {
         // Channels are read out in time order, so this is the previous hit; a
         // rare straggler (dt <= 0) is skipped rather than allowed to move time back.
         if (c.lastTimePs >= 0 && e.timePs > c.lastTimePs) {

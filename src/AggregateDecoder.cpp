@@ -68,6 +68,7 @@ void AggregateDecoder::setTime(DecodedEvent& e, std::uint32_t board, int width,
     if (fineBits > 0)
         ps += static_cast<std::int64_t>((static_cast<std::uint64_t>(fineTS) * bd.psPerTick) >> fineBits);
     e.timePs = ps;
+    e.timed  = true;
 }
 
 void AggregateDecoder::registerBoard(std::uint32_t boardRegId, DppType dpp,

@@ -137,7 +137,7 @@ public:
         dropped_ += batch.size() - n;
     }
 
-    // Hits without a time (DecodedEvent::timePs <= 0) cannot be in coincidence
+    // Hits without a time (!DecodedEvent::timed) cannot be in coincidence
     // and are not tapped; the decode thread counts them here.
     void addUntimed(std::uint64_t n) {
         if (!n) return;

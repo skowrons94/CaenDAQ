@@ -52,7 +52,7 @@ void DecodeStage::loop() {
                     if (!tapping) return;
                     // A hit without a time (no time stamp recorded, or a
                     // board whose clock is unknown) cannot be in coincidence.
-                    if (e.timePs > 0) batch_.push_back(HitTap::fromEvent(e));
+                    if (e.timed) batch_.push_back(HitTap::fromEvent(e));
                     else ++untimed;
                 });
             if (tapping) {
