@@ -150,6 +150,7 @@ bool Daq::start() {
 
     // Start the single writer thread first so it is ready to drain buffers.
     writerFailed_.store(false);
+    writerFailedAtMs_.store(0);
     if (anyWrite_) writerThread_ = std::thread([this] { writerLoop(); });
 
     // How each board starts is decided by its OWN configuration — Acquisition
@@ -244,6 +245,14 @@ BoardInfo Daq::boardInfo(int board) const {
     return runners_[i]->boardInfo();
 }
 
+void Daq::markWriterFailed() {
+    std::int64_t expected = 0;
+    const std::int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    writerFailedAtMs_.compare_exchange_strong(expected, now);
+    writerFailed_.store(true);
+}
+
 void Daq::writerLoop() {
     // The file is flushed at least once a second, and as soon as data stops
     // arriving. Left to std::ofstream alone, what a crash or a kill cost was
@@ -260,7 +269,7 @@ void Daq::writerLoop() {
             if (block && *block) {
                 if (writer_ && !writer_->write((*block)->data(), (*block)->size())) {
                     LOG_ERROR("Daq: file write failed — stopping writer");
-                    writerFailed_.store(true);
+                    markWriterFailed();
                     break;
                 }
                 dirty = true;
@@ -273,10 +282,10 @@ void Daq::writerLoop() {
         }
     } catch (const std::exception& e) {
         LOG_ERROR("Daq: writer thread exception: " << e.what());
-        writerFailed_.store(true);
+        markWriterFailed();
     } catch (...) {
         LOG_ERROR("Daq: writer thread unknown exception");
-        writerFailed_.store(true);
+        markWriterFailed();
     }
 }
 

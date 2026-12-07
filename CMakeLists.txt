@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(CaenDAQ VERSION 1.4.2 LANGUAGES CXX)
+project(CaenDAQ VERSION 1.4.3 LANGUAGES CXX)
 
 # ---- Options ---------------------------------------------------------------
 # Tri-state, and AUTO by default: a machine with libCAENDigitizer installed gets
@@ -464,4 +464,14 @@ if(CAENDAQ_BUILD_TESTS)
     target_link_libraries(hits_lossless_test PRIVATE caendaq)
     add_test(NAME hits_lossless_test COMMAND hits_lossless_test)
     set_tests_properties(hits_lossless_test PROPERTIES TIMEOUT 120)
+
+    # Asserts a data file that cannot be written is reported (writerFailed,
+    # with its time) instead of the run looking like it still takes data.
+    # POSIX only: the full disk is stood in for by RLIMIT_FSIZE.
+    if(NOT WIN32)
+        add_executable(writer_failure_test tests/writer_failure_test.cpp)
+        target_link_libraries(writer_failure_test PRIVATE caendaq)
+        add_test(NAME writer_failure_test COMMAND writer_failure_test)
+        set_tests_properties(writer_failure_test PROPERTIES TIMEOUT 60)
+    endif()
 endif()

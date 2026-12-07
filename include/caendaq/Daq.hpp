@@ -94,6 +94,12 @@ public:
 
     std::size_t boardCount() const { return runners_.size(); }
     bool        running() const { return running_; }
+    // The shared file writer could not write (a full disk, a file size limit,
+    // an I/O error): it stopped, and so did every board's reader. The run
+    // takes no more data. Reset at each start.
+    bool          writerFailed() const { return writerFailed_.load(); }
+    // When it failed, in milliseconds since the epoch (0 = it did not).
+    std::int64_t  writerFailedAtMs() const { return writerFailedAtMs_.load(); }
 
     // Per-board access. `board` is the add order index.
     const std::string& boardName(int board) const;
@@ -179,6 +185,8 @@ private:
     std::unique_ptr<RawFileWriter> writer_;
     std::thread                    writerThread_;
     std::atomic<bool>              writerFailed_{false};
+    std::atomic<std::int64_t>      writerFailedAtMs_{0};
+    void                           markWriterFailed();
     bool                           anyWrite_ = false; // any board contributes to the file
 
     bool prepared_ = false;

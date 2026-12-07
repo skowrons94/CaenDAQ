@@ -294,6 +294,11 @@ PYBIND11_MODULE(caendaq, m) {
         .def("prepare", &Daq::prepare, py::call_guard<py::gil_scoped_release>())
         .def("start",   &Daq::start,   py::call_guard<py::gil_scoped_release>())
         .def("stop",    &Daq::stop,    py::call_guard<py::gil_scoped_release>())
+        .def("writer_failed", &Daq::writerFailed,
+             "True when the data file could not be written (full disk, size limit, I/O "
+             "error): the writer and every board's reader stopped, the run takes no more data.")
+        .def("writer_failed_at_ms", &Daq::writerFailedAtMs,
+             "When the data file could not be written, in ms since the epoch (0 = it did not).")
 
         .def("set_graphite", &Daq::setGraphite, py::arg("host"), py::arg("port") = 2003,
              py::arg("prefix") = "",
