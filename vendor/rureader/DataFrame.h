@@ -18,8 +18,10 @@
 // a board actually sends a different format word.
 struct DataLayout {
 
-  uint16_t evtSize    = 0;      // event size, in 32 bit words
-  uint16_t numSamples = 0;      // total number of samples of the trace
+  // 32 bit: a record length of N x 8 samples (x725/x730, N up to 16383)
+  // does not fit 16 bits.
+  uint32_t evtSize    = 0;      // event size, in 32 bit words
+  uint32_t numSamples = 0;      // total number of samples of the trace
 
   bool dualTrace      = false;  // two analog traces interleaved in one word pair
   bool hasTrace       = false;
@@ -30,6 +32,16 @@ struct DataLayout {
   bool hasChannelBit  = false;  // odd/even channel of the couple is in the TS word
   bool extrasConfig   = false;  // the extras format is selected by the format word
   uint8_t extrasMode  = 0;      // meaning of the extra word (0,1,2,4,5,7)
+  // x720 DPP-PSD: the extra word holds the extended time stamp only when the
+  // format word's EET bit (22, set by 0x1n80 bit 7) is set; otherwise it is
+  // the baseline [11:0] and the memory-full flag [15] (UM4855 p.95).
+  bool extendedTSWord = false;
+  // x720 dual trace: the even (low) sample is the baseline and the odd (high)
+  // one the input, the other way round from the x725/x730 (UM4855 p.95).
+  bool dualSwap       = false;
+  // Which list of EXTRAS flag bits the PHA energy word carries:
+  // 1 = x725/x730 (UM5678 rev5 p.110), 2 = x724/x781/x782 (UM6769 rev4 p.111).
+  uint8_t phaFlags    = 0;
 
   BitRange fmtTS     { 0, 30 };
   BitRange fmtExtras { 0, 31 };
@@ -80,7 +92,7 @@ private:
 
   bool     Enabled  ( const std::string& key ) const;  // bit set in the data format word
   bool     HasConfig( const std::string& key ) const;
-  uint16_t Config   ( const std::string& key ) const;  // field of the data format word
+  uint32_t Config   ( const std::string& key ) const;  // field of the data format word
   bool     HasFormat( const std::string& key ) const;
   BitRange Format   ( const std::string& key, BitRange fallback ) const;
 

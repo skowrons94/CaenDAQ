@@ -6,6 +6,8 @@
 #include <cstring>
 #include <fstream>
 #include <map>
+#include <thread>
+#include <vector>
 #include <utility>
 
 #include <json/json.h>
@@ -18,13 +20,39 @@ namespace caendaq {
 namespace {
 
 // ── Registers used for multi-board synchronisation ──────────────────────────
-// (UM5678 DPP-PHA rev.3 / UM4380 DPP-PSD rev.6, x725 & x730 register manuals)
+// (UM5678 DPP-PHA rev.5 / UM4380 DPP-PSD rev.7, x725 & x730 register manuals)
 constexpr std::uint32_t kRegBoardConfiguration = 0x8000;
 constexpr std::uint32_t kRegAcquisitionControl = 0x8100; // [1:0] start mode, [2] start/arm
 constexpr std::uint32_t kRegGlobalTriggerMask  = 0x810C;
 constexpr std::uint32_t kRegTrgOutEnableMask   = 0x8110;
 constexpr std::uint32_t kRegFrontPanelIOCtrl   = 0x811C; // [17:16] TRG-OUT/GPO mode
 constexpr std::uint32_t kRegRunDelay           = 0x8170; // start-propagation compensation
+
+// Per-channel register address 0x1nXX: channel n, offset XX. -1 otherwise.
+int channelOf(std::uint32_t address) {
+    return (address >= 0x1000 && address < 0x2000) ? static_cast<int>((address >> 8) & 0xF) : -1;
+}
+
+bool isDcOffset(std::uint32_t address) {
+    return address == 0x8098 || (channelOf(address) >= 0 && (address & 0xFF) == 0x98);
+}
+
+// Registers an x725/x730 keeps once per couple of channels ("G" in the
+// register tables of UM5678 rev5 p.8 and UM4380 rev7 p.6): Record Length
+// 0x1n20, Events per Aggregate 0x1n34, and on DPP-PHA DPP Algorithm Control 2
+// 0x1nA0. Writing the odd channel's copy sets the couple too, so a dump that
+// holds a stale odd value would undo the even channel's. The even channel's
+// value is the couple's. (PSD's 0x1n84 is left alone: some of its fields are
+// per channel.)
+bool oddCopyOfCoupleRegister(std::uint32_t address, const BoardInfo& info) {
+    const int ch = channelOf(address);
+    if (ch < 0 || (ch % 2) == 0) return false;
+    const std::string& m = info.modelName;
+    if (m.find("725") == std::string::npos && m.find("730") == std::string::npos) return false;
+    const std::uint32_t off = address & 0xFF;
+    if (off == 0x20 || off == 0x34) return true;
+    return off == 0xA0 && info.dppType == DppType::PHA;
+}
 
 // Human-readable Start/Stop Mode, for log messages.
 const char* startModeName(std::uint32_t mode) {
@@ -169,7 +197,7 @@ bool CaenDigitizer::applyRegisterDump(const std::string& path) {
     if (!root.isMember("registers")) return false; // not this format
 
     const Json::Value& regs = root["registers"];
-    int written = 0, failed = 0;
+    int written = 0, failed = 0, coupled = 0, dcOffsets = 0;
     for (const std::string& key : regs.getMemberNames()) {
         const Json::Value& r = regs[key];
         if (!r.isMember("address") || !r.isMember("value")) continue;
@@ -177,12 +205,24 @@ bool CaenDigitizer::applyRegisterDump(const std::string& path) {
             std::strtoul(r["address"].asString().c_str(), nullptr, 16));
         const std::uint32_t val = static_cast<std::uint32_t>(
             std::strtoul(r["value"].asString().c_str(), nullptr, 16));
+        if (oddCopyOfCoupleRegister(addr, info_)) { ++coupled; continue; }
+        if (isDcOffset(addr)) {
+            ++dcOffsets;
+            if (!waitDcOffsetReady(addr))
+                LOG_WARN(params_.name << ": SPI bus of 0x" << std::hex << addr << std::dec
+                         << " still busy, writing the DC offset anyway");
+        }
         errcode_ = 0;
         dgtz_->WriteRegister(addr, val, "applyRegisterDump");
         if (errcode_ != 0) { ++failed; errcode_ = 0; } else { ++written; }
     }
     LOG_INFO(params_.name << ": applied register dump from " << path
-             << " (" << written << " ok, " << failed << " failed)");
+             << " (" << written << " ok, " << failed << " failed"
+             << (coupled ? ", " + std::to_string(coupled) + " odd-channel copies of couple registers left to the even channel" : std::string())
+             << ")");
+    // The DAC needs a moment to settle on the new DC offset before the run
+    // (the manuals ask for "a few seconds"); the start that follows is later.
+    if (dcOffsets) LOG_INFO(params_.name << ": " << dcOffsets << " DC offsets written; the DAC settles before the run starts");
     return true; // handled the "registers" format (individual failures tolerated)
 }
 
@@ -351,6 +391,12 @@ bool CaenDigitizer::writeRegister(std::uint32_t address, std::uint32_t value) {
         return false;
     }
 
+    if (isDcOffset(address) && !waitDcOffsetReady(address)) {
+        LOG_ERROR(params_.name << ": DC offset 0x" << std::hex << address << std::dec
+                  << " not written — the channel's SPI bus stayed busy");
+        return false;
+    }
+
     errcode_ = 0;
     dgtz_->WriteRegister(address, value, "writeRegister");
     if (errcode_ != 0) {
@@ -361,6 +407,29 @@ bool CaenDigitizer::writeRegister(std::uint32_t address, std::uint32_t value) {
     }
     LOG_INFO(params_.name << ": wrote 0x" << std::hex << value << " to register 0x"
              << address << std::dec);
+    return true;
+}
+
+bool CaenDigitizer::waitDcOffsetReady(std::uint32_t address) {
+    // The broadcast address writes every channel: wait for all of them.
+    std::vector<std::uint32_t> status;
+    if (address == 0x8098) {
+        for (std::uint32_t ch = 0; ch < std::max<std::uint32_t>(info_.channels, 1); ++ch)
+            status.push_back(0x1088 | (ch << 8));
+    } else {
+        status.push_back((address & 0xFF00u) | 0x88u);
+    }
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(2000);
+    for (std::uint32_t reg : status) {
+        for (;;) {
+            errcode_ = 0;
+            const std::uint32_t v = dgtz_->ReadRegister(reg, "waitDcOffsetReady");
+            if (errcode_ != 0) { errcode_ = 0; break; }   // cannot tell: do not hold the write up
+            if ((v & 0x4u) == 0) break;
+            if (std::chrono::steady_clock::now() > deadline) return false;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
     return true;
 }
 

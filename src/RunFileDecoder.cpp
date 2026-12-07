@@ -1,6 +1,8 @@
 #include "caendaq/RunFileDecoder.hpp"
 
+#include <cctype>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 
 namespace caendaq {
@@ -40,7 +42,31 @@ std::vector<XdaqBoardDef> RunFileDecoder::readHeader(const std::string& path, bo
     return defs;
 }
 
-BoardInfo RunFileDecoder::boardInfoFromDef(const XdaqBoardDef& def) {
+std::string RunFileDecoder::modelFromRunDirectory(const std::string& directory, std::uint32_t id) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    if (directory.empty() || !fs::is_directory(directory, ec)) return "";
+    const std::string suffix = "_" + std::to_string(id) + ".json";
+    std::string found;
+    int matches = 0;
+    for (const auto& entry : fs::directory_iterator(directory, ec)) {
+        const std::string name = entry.path().filename().string();
+        if (name.size() <= suffix.size() ||
+            name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0) continue;
+        const std::string model = name.substr(0, name.size() - suffix.size());
+        bool fourDigits = false;   // a CAEN model: V1725S, DT5730SB, VX1724, N6725
+        for (std::size_t i = 0; i + 4 <= model.size(); ++i)
+            if (std::isdigit(static_cast<unsigned char>(model[i])) && std::isdigit(static_cast<unsigned char>(model[i + 1])) &&
+                std::isdigit(static_cast<unsigned char>(model[i + 2])) && std::isdigit(static_cast<unsigned char>(model[i + 3])))
+                fourDigits = true;
+        if (!fourDigits) continue;
+        found = model;
+        ++matches;
+    }
+    return matches == 1 ? found : "";
+}
+
+BoardInfo RunFileDecoder::boardInfoFromDef(const XdaqBoardDef& def, const std::string& runDirectory) {
     BoardInfo bi;
     bi.boardRegId   = def.boardRegId;
     bi.dppType      = def.dppVersion == 1 ? DppType::PSD : DppType::PHA;
@@ -52,6 +78,14 @@ BoardInfo RunFileDecoder::boardInfoFromDef(const XdaqBoardDef& def) {
         case 4:  bi.modelName = "V1725"; bi.model = 725; break;   // a V1720 must be passed in
         case 2:  bi.modelName = "V1730"; bi.model = 730; break;
         default: break;
+    }
+    // The header cannot tell an x720 from a V1725 (both 4 ns): the model saved
+    // with the run decides when it is there.
+    const std::string saved = modelFromRunDirectory(runDirectory, def.boardRegId);
+    if (!saved.empty()) {
+        bi.modelName = saved;
+        for (unsigned m : {720u, 724u, 725u, 730u, 781u, 782u})
+            if (saved.find(std::to_string(m)) != std::string::npos) bi.model = m;
     }
     return bi;
 }

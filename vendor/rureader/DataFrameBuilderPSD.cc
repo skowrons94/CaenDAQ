@@ -11,7 +11,9 @@ static bool IsX730Family( const std::string& name )
 
 static bool IsX720Family( const std::string& name )
 {
-  return name.find( "720" ) != std::string::npos;
+  // The DT5790 is an x720 inside.
+  return name.find( "720" ) != std::string::npos ||
+         name.find( "5790" ) != std::string::npos;
 }
 
 DataFrameBuilderPSD::DataFrameBuilderPSD( std::string dgtzName )
@@ -73,8 +75,9 @@ void DataFrameBuilderPSD::ProduceConfigs( )
   else if( IsX720Family( fDgtzName ) ){
 
     fConfigs["TrgMd"]      = std::make_pair( 24, 25 );
-    fConfigs["DigProbe3"]  = std::make_pair( 19, 21 );
-    fConfigs["DigProbe4"]  = std::make_pair( 16, 18 );
+    // Format word: EET [22], DP4 [21:19], DP3 [18:16] (UM4855 rev1 p.95).
+    fConfigs["DigProbe4"]  = std::make_pair( 19, 21 );
+    fConfigs["DigProbe3"]  = std::make_pair( 16, 18 );
     fConfigs["NumSamples"] = std::make_pair(  0, 11 );
 
   }
@@ -103,10 +106,13 @@ void DataFrameBuilderPSD::ProduceFormats( )
     fFormats["Extras"]  = std::make_pair(  0, 31 );
     fFormats["TS"]      = std::make_pair(  0, 31 );
     fFormats["Sample"]  = std::make_pair(  0, 11 );
-    fFormats["DP1"]     = std::make_pair( 12, 12 );
-    fFormats["DP2"]     = std::make_pair( 13, 13 );
-    fFormats["DP3"]     = std::make_pair( 14, 14 );
-    fFormats["DP4"]     = std::make_pair( 15, 15 );
+    // Per sample: [12] trigger and [13] long gate are fixed; [14] and [15]
+    // carry the probes chosen in 0x8000 (DP3, DP4). Those are the ones the
+    // user selects, so they are what the two digital-probe outputs decode.
+    fFormats["Trigger"]  = std::make_pair( 12, 12 );
+    fFormats["LongGate"] = std::make_pair( 13, 13 );
+    fFormats["DP1"]      = std::make_pair( 14, 14 );   // = DP3 of the manual
+    fFormats["DP2"]      = std::make_pair( 15, 15 );   // = DP4 of the manual
 
   }
 }

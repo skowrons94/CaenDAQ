@@ -93,6 +93,7 @@ private:
     std::uint64_t                     uninitialised_       = 0; // channel aggregates of random words
     std::uint64_t                     uninitialisedEvents_ = 0; // the events they claimed
     std::uint64_t                     incomplete_ = 0; // events without a time stamp or energy word
+    std::uint64_t                     fake_ = 0;       // PHA fake events (roll-over/reset markers), not counted
 
 public:
     std::uint64_t corruptCount() const { return corrupt_; }
@@ -109,6 +110,9 @@ public:
     // Board Configuration (0x8000) has time stamp or energy recording (bits
     // 18/19, "must be 1") switched off. Their energy and time are left at 0.
     std::uint64_t incompleteCount() const { return incomplete_; }
+    // PHA fake events: the board's markers of a time stamp roll-over or reset
+    // (EXTRAS bit 3, energy 0). Skipped, not counted as events.
+    std::uint64_t fakeCount() const { return fake_; }
 };
 
 } // namespace caendaq

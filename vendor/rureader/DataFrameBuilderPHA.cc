@@ -86,7 +86,11 @@ void DataFrameBuilderPHA::ProduceFormats( )
 
     fFormats["Size"]   = std::make_pair(  0, 30 );
     fFormats["Energy"] = std::make_pair(  0, 14 );
-    fFormats["Extras"] = std::make_pair( 16, 20 );
+    // EXTRAS bits [10:0] (UM5678 rev5 p.110): 0 lost event, 1 roll-over,
+    // 3 fake, 4 input saturation, 5 lost trigger (every N), 6 total trigger
+    // (every N), 7 coincidence matched, 8 not matched, 9 pile-up, 10 trapezoid
+    // saturation.
+    fFormats["Extras"] = std::make_pair( 16, 26 );
     fFormats["TS"]     = std::make_pair(  0, 30 );
     fFormats["CH"]     = std::make_pair( 31, 31 );
     fFormats["Sample"] = std::make_pair(  0, 13 );
@@ -96,9 +100,12 @@ void DataFrameBuilderPHA::ProduceFormats( )
   }
   else if( IsX724Family( fDgtzName ) ){
 
-    fFormats["Size"]   = std::make_pair(  0, 20 );
+    fFormats["Size"]   = std::make_pair(  0, 21 );
     fFormats["Energy"] = std::make_pair(  0, 14 );
-    fFormats["Extras"] = std::make_pair( 16, 23 );
+    // EXTRAS bits [11:0] (UM6769 rev4 p.111): 0 dead time, 1 roll-over,
+    // 2 time tag reset, 3 fake, 4 input saturation, 5 lost trigger (every N),
+    // 6 total trigger (every N), 10 pile-up, 11 saturation protection time.
+    fFormats["Extras"] = std::make_pair( 16, 27 );
     fFormats["TS"]     = std::make_pair(  0, 29 );
     fFormats["RO"]     = std::make_pair( 31, 31 );
     fFormats["Sample"] = std::make_pair(  0, 13 );

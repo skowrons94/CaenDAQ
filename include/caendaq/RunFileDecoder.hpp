@@ -12,9 +12,10 @@
 //
 // What the decoder needs per board is a BoardInfo (board register id, DPP
 // firmware, model name, nsPerSample for the tick). The header carries all of
-// it except the model name, which is inferred from nsPerSample (10 ns: V1724,
-// 4 ns: V1725, 2 ns: V1730). A V1720 (also 4 ns) or anything unusual needs its
-// BoardInfo passed in, e.g. built from DAQ.board_info(i) recorded at run time.
+// it except the model name. That is taken from the board's configuration dump
+// WebDAQ keeps in the run directory ("<model>_<id>.json") when there is one,
+// else inferred from nsPerSample (10 ns: V1724, 4 ns: V1725, 2 ns: V1730). An
+// x720 (also 4 ns) with no dump beside the data needs its BoardInfo passed in.
 //
 #include <cstdint>
 #include <string>
@@ -32,8 +33,12 @@ public:
     // The board table of a run's first file. Empty when the file has no
     // header (or cannot be read); `hasHeader` tells which.
     static std::vector<XdaqBoardDef> readHeader(const std::string& path, bool* hasHeader = nullptr);
-    // A BoardInfo good enough to decode with, from a header entry.
-    static BoardInfo boardInfoFromDef(const XdaqBoardDef& def);
+    // A BoardInfo good enough to decode with, from a header entry; with
+    // `runDirectory`, the model saved there for that board wins.
+    static BoardInfo boardInfoFromDef(const XdaqBoardDef& def, const std::string& runDirectory = "");
+    // The model of board `id` from "<model>_<id>.json" in `directory`; empty
+    // when there is none or more than one.
+    static std::string modelFromRunDirectory(const std::string& directory, std::uint32_t id);
 
     // boards[i] describes board index i (DAQ add order, as in the header).
     explicit RunFileDecoder(std::vector<BoardInfo> boards);

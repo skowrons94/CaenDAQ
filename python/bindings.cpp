@@ -20,6 +20,7 @@
 #include "caendaq/AggregateDecoder.hpp"
 #include "caendaq/Daq.hpp"
 #include "caendaq/RunFileDecoder.hpp"
+#include <filesystem>
 
 namespace py = pybind11;
 using namespace caendaq;
@@ -96,8 +97,9 @@ py::array decodeFile(py::object pathsObj, py::object boardsObj) {
     std::vector<BoardInfo> infos;
     {
         py::gil_scoped_release release;
+        const std::string runDir = std::filesystem::path(paths.front()).parent_path().string();
         for (const auto& d : RunFileDecoder::readHeader(paths.front(), &hasHeader))
-            infos.push_back(RunFileDecoder::boardInfoFromDef(d));
+            infos.push_back(RunFileDecoder::boardInfoFromDef(d, runDir));
     }
     if (!boardsObj.is_none()) {
         const auto list = boardsObj.cast<py::list>();

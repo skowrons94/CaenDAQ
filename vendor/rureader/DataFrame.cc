@@ -46,7 +46,7 @@ bool DataFrame::HasConfig( const std::string& key ) const
   return fConfigs.find( key ) != fConfigs.end( );
 }
 
-uint16_t DataFrame::Config( const std::string& key ) const
+uint32_t DataFrame::Config( const std::string& key ) const
 {
   auto it = fConfigs.find( key );
   if( it == fConfigs.end( ) ) return 0;
@@ -54,9 +54,9 @@ uint16_t DataFrame::Config( const std::string& key ) const
   const uint32_t value = ExtractBits( fDataFormat, it->second );
 
   // The number of samples is stored in units of fNumSamples samples.
-  if( key == "NumSamples" ) return static_cast<uint16_t>( value * fNumSamples );
+  if( key == "NumSamples" ) return value * static_cast<uint32_t>( fNumSamples );
 
-  return static_cast<uint16_t>( value );
+  return value;
 }
 
 bool DataFrame::HasFormat( const std::string& key ) const
@@ -115,14 +115,25 @@ void DataFrame::ResolveLayout( )
 
   l.tsBits = RangeWidth( l.fmtTS );
 
+  const bool x720 = fDgtzName.find( "720" ) != std::string::npos ||
+                    fDgtzName.find( "5790" ) != std::string::npos;
+  const bool slowPha = fDgtzName.find( "724" ) != std::string::npos ||
+                       fDgtzName.find( "781" ) != std::string::npos ||
+                       fDgtzName.find( "782" ) != std::string::npos;
+  l.extendedTSWord = x720 && Enabled( "EET" );
+  l.dualSwap       = x720;
+  if( HasFormat( "Energy" ) ) l.phaFlags = slowPha ? 2 : 1;
+
   // Reserved bits of the event words, per family. Only the x724/x781/x782
-  // DPP-PHA event is listed: its two words are
+  // DPP-PHA energy word is listed:
   //
-  //   time   [29:0] trigger time tag, [30] roll-over, [31] always 0
-  //   energy [14:0] energy, [15] pile-up, [23:16] EXTRAS, [27:26] in use,
-  //          [25:24] and [31:28] always 0
+  //   energy [14:0] energy, [15] pile-up, [27:16] EXTRAS (bits 10 and 11 of
+  //          EXTRAS are PILE_UP and SAT_PROT), [25:24] and [31:28] always 0
   //
-  // and both patterns have been confirmed on real data. The other families are
+  // which has been confirmed on real data. Bit 31 of the time word is NOT
+  // reserved: it is RO (roll-over event) on the current firmware and TT
+  // (external trigger) on the legacy one (UM6769 rev4 p.110, UM5407 rev3
+  // p.98), so masking it threw away good aggregates. The other families are
   // left at zero rather than guessed at: an unverified mask would throw away
   // good events. See DataLayout::resTS.
   const bool x724 = fDgtzName.find( "724" ) != std::string::npos ||
@@ -130,7 +141,7 @@ void DataFrame::ResolveLayout( )
                     fDgtzName.find( "782" ) != std::string::npos;
 
   if( x724 && fDppType == CAEN_DGTZ_DPPFirmware_PHA ){
-    l.resTS     = 0x80000000;
+    l.resTS     = 0;
     l.resEnergy = 0xF3000000;
   }
 
@@ -141,7 +152,7 @@ void DataFrame::ResolveLayout( )
   l.hasCharge = Enabled( "Charge" );
 
   // Event size, in 32 bit words.
-  uint16_t size = 0;
+  uint32_t size = 0;
   if( Enabled( "Energy" ) ) size += 1;
   if( Enabled( "Charge" ) ) size += 1;
   if( Enabled( "TS"     ) ) size += 1;

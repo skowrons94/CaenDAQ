@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(CaenDAQ VERSION 1.4.1 LANGUAGES CXX)
+project(CaenDAQ VERSION 1.4.2 LANGUAGES CXX)
 
 # ---- Options ---------------------------------------------------------------
 # Tri-state, and AUTO by default: a machine with libCAENDigitizer installed gets
@@ -416,6 +416,11 @@ if(CAENDAQ_BUILD_TESTS)
     add_executable(decode_test tests/decode_test.cpp)
     target_link_libraries(decode_test PRIVATE caendaq)
     add_test(NAME decode_test COMMAND decode_test)
+
+    # The event formats of the CAEN register manuals, word by word.
+    add_executable(manual_formats_test tests/manual_formats_test.cpp)
+    target_link_libraries(manual_formats_test PRIVATE caendaq)
+    add_test(NAME manual_formats_test COMMAND manual_formats_test)
 
     # Asserts hit times in ps (fine time stamp included), a counter wrap with
     # an out-of-order event, the time-between-hits histogram and the hit tap.

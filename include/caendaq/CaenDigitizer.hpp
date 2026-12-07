@@ -47,6 +47,10 @@ private:
     // "registers" section (so the caller falls back to the dgtzs format).
     bool applyRegisterDump(const std::string& path);
     bool reconnect();       // full recovery: activate + configure + start
+    // Before a DC offset write (0x1n98 / 0x8098) the channel's SPI bus must be
+    // idle: 0x1n88 bit 2 = 0 (UM5678 rev5 p.30, UM4380 rev7 p.35). Polls with
+    // a timeout; the caller holds the link. False when it stayed busy.
+    bool waitDcOffsetReady(std::uint32_t address);
     void refreshBoardInfo();
     // Link lock for stop()/close(): bounded wait, never a permanent block.
     std::unique_lock<std::timed_mutex> acquireLinkForTeardown(const char* what);

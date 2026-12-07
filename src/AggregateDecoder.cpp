@@ -9,20 +9,32 @@ constexpr std::uint32_t kAggHeaderWords = 4;  // board-aggregate header size, in
 constexpr std::uint32_t kMaxChannels    = 16;
 
 // Flag bits of the PHA "Extras" field of the energy word, matching RUReader.
-// Bit positions per UM6769 rev.2, "Channel Aggregate Data Format for 724, 781
-// and 782 series". Saturation used to be read from bit[0], which is DEAD_TIME:
-// the V1724s here never raise it, so satuRate was flat zero while real
-// saturated events (bit[4]) went unreported.
-constexpr std::uint32_t kPhaDeadTimeBit  = 0x01; // bit[0] dead time before this event
-constexpr std::uint32_t kPhaSatuBit      = 0x10; // bit[4] input saturation
-constexpr std::uint32_t kPhaDoubleSatBit = 0x80; // bit[7] input stage AND trapezoid saturated
-// bit[5] is a scaler, not a per-event flag: the board raises it once every N
+// The two families number them differently:
+//
+//   x725/x730 (UM5678 rev5 p.110): 0 lost event (memory full), 1 roll-over,
+//     3 fake, 4 input saturation, 5 lost trigger (every N), 6 total trigger
+//     (every N), 7 coincidence matched, 8 not matched, 9 pile-up,
+//     10 trapezoid saturation.
+//   x724/x781/x782 (UM6769 rev4 p.111): 0 dead time, 1 roll-over, 2 time
+//     tag reset, 3 fake, 4 input saturation, 5 lost trigger (every N),
+//     6 total trigger (every N), 10 pile-up, 11 saturation protection time.
+//
+// Bit 5 is a scaler, not a per-event flag: the board raises it once every N
 // lost triggers, N = 1024/128/8192 per 0x1nA0[17:16]. lostRate therefore counts
-// groups of N, not individual lost events — scale it before reading it as a rate.
-constexpr std::uint32_t kPhaLostBit = 0x20; // bit[5] lost-trigger tag
+// groups of N, not individual lost events; scale it before reading it as a rate.
+constexpr std::uint32_t kPhaFakeBit      = 1u << 3;
+constexpr std::uint32_t kPhaSatuBit      = 1u << 4;
+constexpr std::uint32_t kPhaLostBit      = 1u << 5;
+constexpr std::uint32_t kPha725PileUpBit = 1u << 9;
+constexpr std::uint32_t kPha725TrapSatBit = 1u << 10;
+constexpr std::uint32_t kPha724PileUpBit = 1u << 10;
 
-constexpr std::uint32_t kPsdLostBit = 0x00001000; // PSD extra word (mode 1)
-constexpr std::uint32_t kPsdOverBit = 0x00004000; // PSD extra word (mode 1): saturation
+// The PSD extra word in modes 1 and 2 (UM4380 rev7 p.30): bit 15 Trigger Lost
+// (first event after a lost trigger), 14 over-range (clipped in the gate),
+// 13 every 1024 triggers, 12 every N lost triggers. `lost` counts the bit-12
+// scaler, the same quantity as the PHA bit 5.
+constexpr std::uint32_t kPsdLostScalerBit = 1u << 12;
+constexpr std::uint32_t kPsdOverBit       = 1u << 14;
 
 CAEN_DGTZ_DPPFirmware_t toCaenDpp(DppType t) {
     return (t == DppType::PSD) ? CAEN_DGTZ_DPPFirmware_PSD
@@ -129,12 +141,16 @@ std::uint32_t AggregateDecoder::unpackWave(const std::uint32_t* buf,
     if (layout.dualTrace) {
         const auto n = static_cast<std::size_t>(nWords);
         wave_.resize(n); wave2_.resize(n); dp1_.resize(n); dp2_.resize(n);
+        // x720: the low half is the baseline, the high half the input
+        // (UM4855 p.95), so trace 1 (the input) is the high half there.
+        const int t1 = layout.dualSwap ? 16 : 0;
+        const int t2 = layout.dualSwap ? 0 : 16;
         for (int i = 0; i < nWords; ++i) {
             const std::uint32_t w = buf[first + i];
-            wave_[i]  = static_cast<std::int16_t>(ExtractBits(w, lo,      hi));
-            wave2_[i] = static_cast<std::int16_t>(ExtractBits(w, lo + 16, hi + 16));
-            dp1_[i]   = static_cast<std::int16_t>(ExtractBits(w, d1, d1));
-            dp2_[i]   = static_cast<std::int16_t>(ExtractBits(w, d2, d2));
+            wave_[i]  = static_cast<std::int16_t>(ExtractBits(w, lo + t1, hi + t1));
+            wave2_[i] = static_cast<std::int16_t>(ExtractBits(w, lo + t2, hi + t2));
+            dp1_[i]   = static_cast<std::int16_t>(ExtractBits(w, d1 + t1, d1 + t1));
+            dp2_[i]   = static_cast<std::int16_t>(ExtractBits(w, d2 + t1, d2 + t1));
         }
         return static_cast<std::uint32_t>(nWords);
     }
@@ -221,13 +237,25 @@ void AggregateDecoder::decodePHA(const std::uint32_t* buf, std::uint32_t board,
 
             // Quality flags from the PHA extras field of the energy word.
             const std::uint32_t flags = ExtractBits(energyWord, layout.fmtExtras);
+            const bool pu = (energyWord >> 15) & 0x1;
+
+            // A fake event marks a time stamp roll-over or reset: it is no
+            // physics event (energy 0, PU 1) and must not be counted as one.
+            if (layout.hasEnergy && (flags & kPhaFakeBit)) { ++fake_; continue; }
 
             DecodedEvent e;
             e.board     = static_cast<std::uint16_t>(board);
             e.channel   = static_cast<std::uint16_t>(channel);
             e.energy    = static_cast<std::uint16_t>(energyWord & 0x7FFF);
-            e.pileup    = (energyWord >> 15) & 0x1;
-            e.satu      = (flags & (kPhaSatuBit | kPhaDoubleSatBit)) != 0;
+            if (layout.phaFlags == 2) {
+                // x724: PU is set for pile-up AND saturation; the legacy
+                // firmware marks saturation with PU and full-scale energy only.
+                e.satu   = (flags & kPhaSatuBit) != 0 || (pu && e.energy == 0x7FFF);
+                e.pileup = (flags & kPha724PileUpBit) != 0 || (pu && !e.satu);
+            } else {
+                e.satu   = (flags & (kPhaSatuBit | kPha725TrapSatBit)) != 0;
+                e.pileup = pu || (flags & kPha725PileUpBit) != 0;
+            }
             e.lost      = (flags & kPhaLostBit) != 0;
             e.timestamp = extendedBits ? ((static_cast<std::uint64_t>(extendedTS) << layout.tsBits) | rawTS)
                                        : rawTS;
@@ -277,19 +305,24 @@ void AggregateDecoder::decodePSD(const std::uint32_t* buf, std::uint32_t board,
 
             std::uint32_t extendedTS = 0; int extendedBits = 0;
             std::uint32_t fineTS = 0; int fineBits = 0;
-            bool satu = false, lost = false;
+            bool satu = false, lost = false, flagged = false;
             if (layout.hasExtras) {
                 const std::uint32_t extras2 = buf[ev + layout.evtSize - 1 - lastWords];
                 if (layout.extrasConfig) {
                     if (layout.extrasMode <= 2) { extendedTS = extras2 >> 16; extendedBits = 16; }
                     if (layout.extrasMode == 2) { fineTS = extras2 & 0x3FF; fineBits = 10; }
-                    if (layout.extrasMode == 1) {
+                    // Modes 1 and 2 both carry the flags in [15:10].
+                    if (layout.extrasMode == 1 || layout.extrasMode == 2) {
+                        flagged = true;
                         satu = (extras2 & kPsdOverBit) != 0;
-                        lost = (extras2 & kPsdLostBit) != 0;
+                        lost = (extras2 & kPsdLostScalerBit) != 0;
                     }
-                } else {
-                    extendedTS = extras2 & 0x7FFF; extendedBits = 15; // x720
+                } else if (layout.extendedTSWord) {
+                    // x720 with EET: [14:0] extended time stamp, [15] memory full.
+                    extendedTS = extras2 & 0x7FFF; extendedBits = 15;
                 }
+                // x720 without EET: [11:0] baseline, [15] memory full; the
+                // time stamp stays 32 bits.
             }
 
             DecodedEvent e;
@@ -297,7 +330,9 @@ void AggregateDecoder::decodePSD(const std::uint32_t* buf, std::uint32_t board,
             e.channel   = static_cast<std::uint16_t>(channel);
             e.qshort    = static_cast<std::uint16_t>(chargeWord & 0x7FFF);
             e.qlong     = static_cast<std::uint16_t>(chargeWord >> 16);
-            e.pileup    = (chargeWord >> 15) & 0x1;
+            // PUR is pile-up, or a pulse clipped in the gate when 0x1n84[24]
+            // is set. Where the flags say it was clipped, it is not pile-up.
+            e.pileup    = ((chargeWord >> 15) & 0x1) && !(flagged && satu);
             e.satu      = satu;
             e.lost      = lost;
             e.timestamp = extendedBits ? ((static_cast<std::uint64_t>(extendedTS) << layout.tsBits) | rawTS)
