@@ -23,6 +23,7 @@ std::unique_ptr<IDigitizer> Daq::makeDigitizer(const BoardSpec& spec, std::size_
         MockDigitizer::Options opt;
         opt.ratePerSec = spec.mockRate;
         opt.waveforms  = spec.mockWaveforms;
+        opt.dualTrace  = spec.mockDualTrace;
         opt.failEvery  = spec.mockFailEvery;
         opt.dpp        = spec.mockDpp;                          // PHA -> energy, PSD -> q
         opt.boardId    = static_cast<std::uint32_t>(index);     // unique id per board

@@ -255,7 +255,7 @@ PYBIND11_MODULE(caendaq, m) {
                 std::uint32_t base, const std::string& config, bool mock, bool decode,
                 bool write, std::uint32_t mock_rate, bool mock_waveforms,
                 std::uint32_t mock_fail_every, const std::string& mock_dpp,
-                std::uint32_t mock_start_mode) {
+                std::uint32_t mock_start_mode, bool mock_dual_trace) {
                  BoardSpec s;
                  s.params.name       = name;
                  s.params.connType   = conn_type;
@@ -274,6 +274,7 @@ PYBIND11_MODULE(caendaq, m) {
                  s.mockDpp = (mock_dpp == "DPP-PHA" || mock_dpp == "PHA" || mock_dpp == "pha")
                                  ? DppType::PHA : DppType::PSD;
                  s.mockStartMode = mock_start_mode;
+                 s.mockDualTrace = mock_dual_trace;
                  return d.addBoard(s);
              },
              py::arg("name"), py::arg("conn_type") = 0, py::arg("link") = 0,
@@ -281,7 +282,7 @@ PYBIND11_MODULE(caendaq, m) {
              py::arg("mock") = false, py::arg("decode") = true, py::arg("write") = true,
              py::arg("mock_rate") = 200, py::arg("mock_waveforms") = false,
              py::arg("mock_fail_every") = 0, py::arg("mock_dpp") = "DPP-PSD",
-             py::arg("mock_start_mode") = 0,
+             py::arg("mock_start_mode") = 0, py::arg("mock_dual_trace") = false,
              "Add a board (conn_type: 0=USB, 1=Optical, 5=A4818; write=False for "
              "decode-only; mock_dpp 'DPP-PHA'/'DPP-PSD' picks the mock firmware; "
              "mock_start_mode mirrors the board's 0x8100[1:0] so a mock run "
@@ -481,6 +482,12 @@ PYBIND11_MODULE(caendaq, m) {
              "energy and time are 0, not decoded from other words.")
         .def("waveform",[](Daq& d, int b, int ch) { return toArray(d.histograms(b).waveform(b, ch)); },
              py::arg("board"), py::arg("channel"), "Latest waveform (int16 samples).")
+        .def("waveform2",[](Daq& d, int b, int ch) { return toArray(d.histograms(b).waveform2(b, ch)); },
+             py::arg("board"), py::arg("channel"),
+             "Trace 2 of the latest event with a trace (empty unless the board records dual trace).")
+        .def("digital_probe",[](Daq& d, int b, int ch, int which) { return toArray(d.histograms(b).digitalProbe(b, ch, which)); },
+             py::arg("board"), py::arg("channel"), py::arg("which"),
+             "Digital probe 1 or 2 of the latest event with a trace: 0/1 per sample of the trace.")
         .def("waveform_of",
              [](Daq& d, int b, int ch, const std::string& kind) {
                  using K = HistogramStore::WaveKind;

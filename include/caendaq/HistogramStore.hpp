@@ -76,6 +76,10 @@ public:
     // trace, or a clean one, rather than whichever came last.
     enum class WaveKind { Any = 0, Good = 1, Pileup = 2, Saturated = 3 };
     std::vector<std::int16_t>  waveform(std::uint16_t board, std::uint16_t ch, WaveKind kind) const;
+    // Trace 2 of the latest event (empty unless dual trace), and its digital
+    // probes (which = 1 or 2; 0/1 per sample).
+    std::vector<std::int16_t>  waveform2(std::uint16_t board, std::uint16_t ch) const;
+    std::vector<std::int16_t>  digitalProbe(std::uint16_t board, std::uint16_t ch, int which) const;
     std::uint64_t              events(std::uint16_t board, std::uint16_t ch) const;
     Counts                     counts(std::uint16_t board, std::uint16_t ch) const;
 
@@ -99,6 +103,11 @@ private:
         std::vector<std::int16_t>  lastWaveGood;    // neither pile-up nor saturated
         std::vector<std::int16_t>  lastWavePileup;
         std::vector<std::int16_t>  lastWaveSatu;
+        // Of the latest event with a trace: trace 2 (dual trace) and the two
+        // digital probes, sample by sample with lastWave.
+        std::vector<std::int16_t>  lastWave2;
+        std::vector<std::int16_t>  lastDp1;
+        std::vector<std::int16_t>  lastDp2;
         Counts                     counts;
     };
 

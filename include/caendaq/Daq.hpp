@@ -30,6 +30,7 @@ struct BoardSpec {
     bool          write      = true;       // include this board in the .caendat file
     std::uint32_t mockRate   = 200;        // mock buffers/s (mock only)
     bool          mockWaveforms = false;   // mock: emit a synthetic trace per event
+    bool          mockDualTrace = false;   // mock: two traces (0x8000 bit 11), as the board is set
     std::uint32_t mockFailEvery = 0;       // mock: inject a board-FAIL ~1/N aggregates (0 = never)
     DppType       mockDpp    = DppType::PSD; // mock: firmware to emulate (PHA=energy, PSD=q). From the board's dpp.
     // mock: Start/Stop Mode to report, taken from the board's real 0x8100 so a

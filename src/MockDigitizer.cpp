@@ -105,6 +105,14 @@ bool MockDigitizer::read(const char** data, std::size_t* size) {
     // exactly as a real board configured for waveform recording would.
     //   couple 0 -> channels 0/1 (via the CH bit); energy | qshort/qlong ~ a soft peak.
     const bool          trace     = opt_.waveforms && opt_.traceSamples >= 2;
+    // Dual trace (Board Configuration 0x8000, bit 11), as the board would be
+    // set by its configuration or online tuning.
+    bool dual = opt_.dualTrace;
+    {
+        std::lock_guard<std::mutex> guard(registersMutex_);
+        auto it = registers_.find(0x8000);
+        if (it != registers_.end()) dual = (it->second >> 11) & 1u;
+    }
     const std::uint32_t nSamp     = trace ? (opt_.traceSamples & ~0xFu) : 0u; // multiple of 16
     const std::uint32_t nTraceW   = nSamp / 2;              // 2 samples / word
     const std::uint32_t evtSize   = 2 + nTraceW;            // TS + [trace] + charge
@@ -128,6 +136,7 @@ bool MockDigitizer::read(const char** data, std::size_t* size) {
     // data format: Charge(30) + TS(29) [+ Trace(27) + NumSamples cfg in bits 0..15]
     std::uint32_t fmt = (1u << 30) | (1u << 29);
     if (trace) fmt |= (1u << 27) | ((nSamp / 8u) & 0xFFFFu); // NumSamples cfg = samples/8
+    if (trace && dual) fmt |= (1u << 31);                    // DT: two traces interleaved
     w[k++] = fmt;
 
     // Time stamps follow the wall clock, as a board's do (in nsPerSample ticks;
@@ -161,7 +170,24 @@ bool MockDigitizer::read(const char** data, std::size_t* size) {
                     if (v > 16383) v = 16383;
                     return static_cast<std::uint32_t>(v);
                 };
-                w[k++] = (sample(s) & 0x3FFFu) | ((sample(s + 1) & 0x3FFFu) << 16);
+                // Digital probes: probe 1 high while the pulse is above
+                // baseline (a gate), probe 2 (the trigger) one sample at the edge.
+                auto half = [&](std::uint32_t idx, std::uint32_t v) -> std::uint32_t {
+                    const std::uint32_t dp1 = (idx >= 20 && idx < 90) ? 1u : 0u;
+                    const std::uint32_t dp2 = (idx == 22) ? 1u : 0u;
+                    return (v & 0x3FFFu) | (dp1 << 14) | (dp2 << 15);
+                };
+                if (dual) {
+                    // One word per time: trace 1 low, trace 2 (a trapezoid) high.
+                    const std::uint32_t t = s;   // every other sample time
+                    std::uint32_t trap = 0;
+                    if (t >= 30 && t < 50)       trap = (t - 30) * 100;
+                    else if (t >= 50 && t < 80)  trap = 2000;
+                    else if (t >= 80 && t < 100) trap = 2000 - (t - 80) * 100;
+                    w[k++] = half(t, sample(t)) | (half(t, trap) << 16);
+                } else {
+                    w[k++] = half(s, sample(s)) | (half(s + 1, sample(s + 1)) << 16);
+                }
             }
         }
 

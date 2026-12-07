@@ -31,6 +31,9 @@ struct DecodedEvent {
     // valid even when 0: the first tick of the run is a time like any other.
     bool          timed    = false;
     WaveView      wave;            // wave.samples == nullptr when the event has no trace
+    WaveView      wave2;           // trace 2 (dual trace only), same length as wave
+    WaveView      dp1;             // digital probe 1, one 0/1 per sample of wave
+    WaveView      dp2;             // digital probe 2 (the trigger bit on DPP-PHA)
 };
 
 } // namespace caendaq

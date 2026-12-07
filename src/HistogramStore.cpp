@@ -51,6 +51,12 @@ void HistogramStore::fill(const DecodedEvent& e) {
     }
     if (e.wave.samples && e.wave.length) {
         c.lastWave.assign(e.wave.samples, e.wave.samples + e.wave.length);
+        if (e.wave2.samples) c.lastWave2.assign(e.wave2.samples, e.wave2.samples + e.wave2.length);
+        else c.lastWave2.clear();
+        if (e.dp1.samples) c.lastDp1.assign(e.dp1.samples, e.dp1.samples + e.dp1.length);
+        else c.lastDp1.clear();
+        if (e.dp2.samples) c.lastDp2.assign(e.dp2.samples, e.dp2.samples + e.dp2.length);
+        else c.lastDp2.clear();
         // A saturated pile-up event belongs to both kinds.
         if (e.pileup) c.lastWavePileup.assign(e.wave.samples, e.wave.samples + e.wave.length);
         if (e.satu)   c.lastWaveSatu.assign(e.wave.samples, e.wave.samples + e.wave.length);
@@ -160,6 +166,19 @@ std::vector<std::pair<std::uint16_t, std::uint16_t>> HistogramStore::channels() 
 void HistogramStore::reset() {
     std::lock_guard<std::mutex> lk(mtx_);
     ch_.clear();
+}
+
+std::vector<std::int16_t> HistogramStore::waveform2(std::uint16_t board, std::uint16_t ch) const {
+    std::lock_guard<std::mutex> lk(mtx_);
+    const Channel* c = find(board, ch);
+    return c ? c->lastWave2 : std::vector<std::int16_t>{};
+}
+
+std::vector<std::int16_t> HistogramStore::digitalProbe(std::uint16_t board, std::uint16_t ch, int which) const {
+    std::lock_guard<std::mutex> lk(mtx_);
+    const Channel* c = find(board, ch);
+    if (!c) return {};
+    return which == 2 ? c->lastDp2 : c->lastDp1;
 }
 
 } // namespace caendaq

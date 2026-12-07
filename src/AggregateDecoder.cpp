@@ -120,18 +120,34 @@ std::uint32_t AggregateDecoder::unpackWave(const std::uint32_t* buf,
 
     const int lo = layout.fmtSample.first;
     const int hi = layout.fmtSample.second;
+    const int d1 = layout.fmtDP1.first;
+    const int d2 = layout.fmtDP2.first;
 
+    // Each 16-bit half of a word is one sample with its two digital-probe bits.
+    // Dual trace: the low half is trace 1, the high half trace 2, at the same
+    // time (half the samples each); otherwise both halves are trace 1.
     if (layout.dualTrace) {
-        wave_.resize(static_cast<std::size_t>(nWords));
-        for (int i = 0; i < nWords; ++i)
-            wave_[i] = static_cast<std::int16_t>(ExtractBits(buf[first + i], lo, hi));
+        const auto n = static_cast<std::size_t>(nWords);
+        wave_.resize(n); wave2_.resize(n); dp1_.resize(n); dp2_.resize(n);
+        for (int i = 0; i < nWords; ++i) {
+            const std::uint32_t w = buf[first + i];
+            wave_[i]  = static_cast<std::int16_t>(ExtractBits(w, lo,      hi));
+            wave2_[i] = static_cast<std::int16_t>(ExtractBits(w, lo + 16, hi + 16));
+            dp1_[i]   = static_cast<std::int16_t>(ExtractBits(w, d1, d1));
+            dp2_[i]   = static_cast<std::int16_t>(ExtractBits(w, d2, d2));
+        }
         return static_cast<std::uint32_t>(nWords);
     }
-    wave_.resize(static_cast<std::size_t>(2 * nWords));
+    const auto n = static_cast<std::size_t>(2 * nWords);
+    wave_.resize(n); wave2_.clear(); dp1_.resize(n); dp2_.resize(n);
     for (int i = 0; i < nWords; ++i) {
         const std::uint32_t w = buf[first + i];
         wave_[2 * i]     = static_cast<std::int16_t>(ExtractBits(w, lo,      hi));
         wave_[2 * i + 1] = static_cast<std::int16_t>(ExtractBits(w, lo + 16, hi + 16));
+        dp1_[2 * i]      = static_cast<std::int16_t>(ExtractBits(w, d1,      d1));
+        dp1_[2 * i + 1]  = static_cast<std::int16_t>(ExtractBits(w, d1 + 16, d1 + 16));
+        dp2_[2 * i]      = static_cast<std::int16_t>(ExtractBits(w, d2,      d2));
+        dp2_[2 * i + 1]  = static_cast<std::int16_t>(ExtractBits(w, d2 + 16, d2 + 16));
     }
     return static_cast<std::uint32_t>(2 * nWords);
 }
@@ -216,7 +232,7 @@ void AggregateDecoder::decodePHA(const std::uint32_t* buf, std::uint32_t board,
             e.timestamp = extendedBits ? ((static_cast<std::uint64_t>(extendedTS) << layout.tsBits) | rawTS)
                                        : rawTS;
             if (layout.hasTS) setTime(e, board, layout.tsBits + extendedBits, fineTS, fineBits);
-            if (layout.hasTrace) { std::uint32_t n = unpackWave(buf, layout, ev + (layout.hasTS ? 1 : 0)); e.wave = {wave_.data(), n}; }
+            if (layout.hasTrace) { std::uint32_t n = unpackWave(buf, layout, ev + (layout.hasTS ? 1 : 0)); e.wave = {wave_.data(), n}; e.dp1 = {dp1_.data(), n}; e.dp2 = {dp2_.data(), n}; if (!wave2_.empty()) e.wave2 = {wave2_.data(), n}; }
             fn(e);
         }
         pos += coupleSize;
@@ -287,7 +303,7 @@ void AggregateDecoder::decodePSD(const std::uint32_t* buf, std::uint32_t board,
             e.timestamp = extendedBits ? ((static_cast<std::uint64_t>(extendedTS) << layout.tsBits) | rawTS)
                                        : rawTS;
             if (layout.hasTS) setTime(e, board, layout.tsBits + extendedBits, fineTS, fineBits);
-            if (layout.hasTrace) { std::uint32_t n = unpackWave(buf, layout, ev + (layout.hasTS ? 1 : 0)); e.wave = {wave_.data(), n}; }
+            if (layout.hasTrace) { std::uint32_t n = unpackWave(buf, layout, ev + (layout.hasTS ? 1 : 0)); e.wave = {wave_.data(), n}; e.dp1 = {dp1_.data(), n}; e.dp2 = {dp2_.data(), n}; if (!wave2_.empty()) e.wave2 = {wave2_.data(), n}; }
             fn(e);
         }
         pos += coupleSize;

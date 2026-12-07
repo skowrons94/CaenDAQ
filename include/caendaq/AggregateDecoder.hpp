@@ -85,6 +85,9 @@ private:
 
     std::map<std::uint32_t, BoardDec> boards_;
     std::vector<std::int16_t>         wave_;   // reusable trace buffer
+    std::vector<std::int16_t>         wave2_;  // trace 2 (dual trace)
+    std::vector<std::int16_t>         dp1_;    // digital probes, per sample
+    std::vector<std::int16_t>         dp2_;
     std::uint64_t                     corrupt_   = 0; // skipped/corrupt aggregates
     std::uint64_t                     boardFail_ = 0; // aggregates with the board-fail bit set
     std::uint64_t                     uninitialised_       = 0; // channel aggregates of random words
