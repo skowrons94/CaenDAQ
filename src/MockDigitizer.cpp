@@ -178,13 +178,16 @@ bool MockDigitizer::read(const char** data, std::size_t* size) {
                     return (v & 0x3FFFu) | (dp1 << 14) | (dp2 << 15);
                 };
                 if (dual) {
-                    // One word per time: trace 1 low, trace 2 (a trapezoid) high.
+                    // One word per time: trace 1 (the input) and trace 2 (a
+                    // trapezoid). DPP-PHA sends trace 1 in the high half, as a
+                    // V1725SD does (DataLayout::dualSwap); PSD in the low half.
                     const std::uint32_t t = s;   // every other sample time
                     std::uint32_t trap = 0;
                     if (t >= 30 && t < 50)       trap = (t - 30) * 100;
                     else if (t >= 50 && t < 80)  trap = 2000;
                     else if (t >= 80 && t < 100) trap = 2000 - (t - 80) * 100;
-                    w[k++] = half(t, sample(t)) | (half(t, trap) << 16);
+                    const std::uint32_t input = half(t, sample(t)), second = half(t, trap);
+                    w[k++] = info_.dppType == DppType::PHA ? (second | (input << 16)) : (input | (second << 16));
                 } else {
                     w[k++] = half(s, sample(s)) | (half(s + 1, sample(s + 1)) << 16);
                 }
