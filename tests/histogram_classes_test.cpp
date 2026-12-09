@@ -104,8 +104,21 @@ int main() {
         CHECK(psdClean.size() == HistogramStore::kPsdXBins * HistogramStore::kPsdYBins);
         CHECK(total(psdClean) == 2);
         CHECK(total(h.psd(0, 2, true, false)) == 3);
+        // A charge event has no energy: no energy spectrum appears.
+        CHECK(h.energy(0, 2).empty());
         printf("psd: all=%llu clean=%llu\n", (unsigned long long)total(h.psd(0, 2)),
                (unsigned long long)total(psdClean));
+    }
+    // 3b. A V1725 DPP-PHA event that saturated the input comes with energy 0
+    //     (the manual says full scale): it is counted in bin 0, so clipping
+    //     shows in the spectrum, and leaving saturated events out removes it.
+    {
+        HistogramStore h;
+        h.fill(event(0, 0, 0, false, true));
+        h.fill(event(0, 0, 0, false, true));
+        h.fill(event(700, 0, 0, false, false));
+        CHECK(h.energy(0, 2)[0] == 2 && total(h.energy(0, 2)) == 3);
+        CHECK(h.energy(0, 2, true, false)[0] == 0 && total(h.energy(0, 2, true, false)) == 1);
     }
     // 4. reset() clears every class.
     {

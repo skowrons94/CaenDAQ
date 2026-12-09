@@ -9,7 +9,10 @@ void HistogramStore::fill(const DecodedEvent& e) {
     Channel& c = ch_[key(e.board, e.channel)];
 
     const std::size_t cls = (e.pileup ? 1u : 0u) | (e.satu ? 2u : 0u);
-    if (e.energy) {
+    // Energy 0 is counted too: a V1725 DPP-PHA event that saturated the input
+    // comes with energy 0, and skipping it hid clipping. A charge event (DPP-PSD)
+    // has no energy.
+    if (e.energy || !(e.qshort || e.qlong)) {
         auto& h = c.energy[cls];
         if (h.empty()) h.assign(kEnergyBins, 0);
         if (e.energy < kEnergyBins) ++h[e.energy];

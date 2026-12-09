@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(CaenDAQ VERSION 1.4.4 LANGUAGES CXX)
+project(CaenDAQ VERSION 1.4.5 LANGUAGES CXX)
 
 # ---- Options ---------------------------------------------------------------
 # Tri-state, and AUTO by default: a machine with libCAENDigitizer installed gets
