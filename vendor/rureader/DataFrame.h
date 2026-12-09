@@ -36,9 +36,15 @@ struct DataLayout {
   // format word's EET bit (22, set by 0x1n80 bit 7) is set; otherwise it is
   // the baseline [11:0] and the memory-full flag [15] (UM4855 p.95).
   bool extendedTSWord = false;
-  // x720 dual trace: the even (low) sample is the baseline and the odd (high)
-  // one the input, the other way round from the x725/x730 (UM4855 p.95).
+  // Dual trace: the even (low) sample is trace 2 and the odd (high) one trace
+  // 1. x720: the baseline and the input (UM4855 p.95). x725/x730 DPP-PHA:
+  // analog probe 2 and 1, against UM5678 rev5 p.109, as a V1725SD (AMC
+  // firmware 139.137) sends them.
   bool dualSwap       = false;
+  // Trace 1 / trace 2 samples are two's complement: x725/x730 DPP-PHA analog
+  // probe 1 RC-CR or RC-CR2, probe 2 Threshold or Trapezoid-Baseline.
+  bool signed1        = false;
+  bool signed2        = false;
   // Which list of EXTRAS flag bits the PHA energy word carries:
   // 1 = x725/x730 (UM5678 rev5 p.110), 2 = x724/x781/x782 (UM6769 rev4 p.111).
   uint8_t phaFlags    = 0;

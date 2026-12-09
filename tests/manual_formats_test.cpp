@@ -73,6 +73,36 @@ void x730Pha() {
     check(ev.size() == 4 && ev[3].lost && ev[3].energy == 504, "x730 PHA: EXTRAS bit 5 is the lost-trigger tag");
 }
 
+void x730PhaTraces() {
+    // As a V1725SD (AMC 139.137) sent them: Board Configuration 0x16FE905, dual
+    // trace, analog probe 1 RC-CR2 (AP1 = 10), probe 2 baseline (AP2 = 11).
+    // The low half of each word is probe 2 (baseline 366), the high half probe
+    // 1 (RC-CR2 -17 as 14-bit two's complement, 0x3FEF).
+    const std::uint32_t traceFmt = (1u << 31) | (1u << 30) | (1u << 29) | (1u << 27) | 1u;   // 8 samples
+    const std::uint32_t w = 366u | (0x3FEFu << 16);
+    {
+        AggregateDecoder dec;
+        std::vector<std::vector<std::int16_t>> waves;
+        const auto ev = decode(aggregate(traceFmt | (2u << 22) | (3u << 20), {{9u, w, w, w, w, 700u}}),
+                               DppType::PHA, "V1725SD", dec, &waves);
+        check(ev.size() == 1 && waves.size() == 2 && waves[0][0] == -17 && waves[1][0] == 366,
+              "x725 PHA dual trace: trace 1 is probe 1 (high half), signed RC-CR2; trace 2 the baseline");
+    }
+    {
+        // Single trace of RC-CR2 (AP1 = 10): every sample signed. Input (AP1 = 00): not.
+        const std::uint32_t single = traceFmt & ~(1u << 31);
+        AggregateDecoder dec;
+        std::vector<std::vector<std::int16_t>> waves;
+        decode(aggregate(single | (2u << 22), {{9u, 0x3FEFu | (0x3FEFu << 16), w, w, w, 700u}}),
+               DppType::PHA, "V1730", dec, &waves);
+        check(waves.size() == 1 && waves[0][0] == -17 && waves[0][1] == -17, "x730 PHA: a single RC-CR2 trace is signed");
+        AggregateDecoder dec2;
+        std::vector<std::vector<std::int16_t>> raw;
+        decode(aggregate(single, {{9u, 0x3E80u | (0x3E80u << 16), w, w, w, 700u}}), DppType::PHA, "V1730", dec2, &raw);
+        check(raw.size() == 1 && raw[0][0] == 16000, "x730 PHA: an input trace is not signed");
+    }
+}
+
 void x724Pha() {
     // Format: Energy (29) + TS (28). No channel bit, no extras word.
     const std::uint32_t fmt = (1u << 29) | (1u << 28);
@@ -163,6 +193,7 @@ void sizes() {
 
 int main() {
     x730Pha();
+    x730PhaTraces();
     x724Pha();
     x730PsdFlagsInMode2();
     x720Psd();

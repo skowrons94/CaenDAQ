@@ -141,14 +141,13 @@ std::uint32_t AggregateDecoder::unpackWave(const std::uint32_t* buf,
     if (layout.dualTrace) {
         const auto n = static_cast<std::size_t>(nWords);
         wave_.resize(n); wave2_.resize(n); dp1_.resize(n); dp2_.resize(n);
-        // x720: the low half is the baseline, the high half the input
-        // (UM4855 p.95), so trace 1 (the input) is the high half there.
+        // x720 and x725/x730 DPP-PHA: trace 1 is the high half (DataLayout::dualSwap).
         const int t1 = layout.dualSwap ? 16 : 0;
         const int t2 = layout.dualSwap ? 0 : 16;
         for (int i = 0; i < nWords; ++i) {
             const std::uint32_t w = buf[first + i];
-            wave_[i]  = static_cast<std::int16_t>(ExtractBits(w, lo + t1, hi + t1));
-            wave2_[i] = static_cast<std::int16_t>(ExtractBits(w, lo + t2, hi + t2));
+            wave_[i]  = static_cast<std::int16_t>(ExtractSample(w, lo + t1, hi + t1, layout.signed1));
+            wave2_[i] = static_cast<std::int16_t>(ExtractSample(w, lo + t2, hi + t2, layout.signed2));
             dp1_[i]   = static_cast<std::int16_t>(ExtractBits(w, d1 + t1, d1 + t1));
             dp2_[i]   = static_cast<std::int16_t>(ExtractBits(w, d2 + t1, d2 + t1));
         }
@@ -158,8 +157,8 @@ std::uint32_t AggregateDecoder::unpackWave(const std::uint32_t* buf,
     wave_.resize(n); wave2_.clear(); dp1_.resize(n); dp2_.resize(n);
     for (int i = 0; i < nWords; ++i) {
         const std::uint32_t w = buf[first + i];
-        wave_[2 * i]     = static_cast<std::int16_t>(ExtractBits(w, lo,      hi));
-        wave_[2 * i + 1] = static_cast<std::int16_t>(ExtractBits(w, lo + 16, hi + 16));
+        wave_[2 * i]     = static_cast<std::int16_t>(ExtractSample(w, lo,      hi,      layout.signed1));
+        wave_[2 * i + 1] = static_cast<std::int16_t>(ExtractSample(w, lo + 16, hi + 16, layout.signed1));
         dp1_[2 * i]      = static_cast<std::int16_t>(ExtractBits(w, d1,      d1));
         dp1_[2 * i + 1]  = static_cast<std::int16_t>(ExtractBits(w, d1 + 16, d1 + 16));
         dp2_[2 * i]      = static_cast<std::int16_t>(ExtractBits(w, d2,      d2));

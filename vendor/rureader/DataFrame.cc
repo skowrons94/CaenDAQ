@@ -121,7 +121,14 @@ void DataFrame::ResolveLayout( )
                        fDgtzName.find( "781" ) != std::string::npos ||
                        fDgtzName.find( "782" ) != std::string::npos;
   l.extendedTSWord = x720 && Enabled( "EET" );
-  l.dualSwap       = x720;
+  // Only the x725/x730 DPP-PHA format word names both analog probes.
+  const bool x730Pha = HasConfig( "AnaProbe1" ) && HasConfig( "AnaProbe2" );
+  l.dualSwap       = x720 || x730Pha;
+  if( x730Pha ){
+    const uint32_t ap1 = Config( "AnaProbe1" ), ap2 = Config( "AnaProbe2" );
+    l.signed1 = ap1 == 1 || ap1 == 2;                        // RC-CR, RC-CR2
+    l.signed2 = l.dualTrace && ( ap2 == 1 || ap2 == 2 );     // Threshold, Trapezoid-BL
+  }
   if( HasFormat( "Energy" ) ) l.phaFlags = slowPha ? 2 : 1;
 
   // Reserved bits of the event words, per family. Only the x724/x781/x782

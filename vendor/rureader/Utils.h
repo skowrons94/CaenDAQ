@@ -22,6 +22,16 @@ inline uint32_t ExtractBits( uint32_t word, const BitRange& range )
   return ExtractBits( word, range.first, range.second );
 }
 
+// A trace sample of bits [lo, hi]; read as two's complement when isSigned
+// (the derivative probes of DPP-PHA, see DataLayout::signed1).
+inline int32_t ExtractSample( uint32_t word, int lo, int hi, bool isSigned )
+{
+  const uint32_t v = ExtractBits( word, lo, hi );
+  const int width = hi - lo + 1;
+  if( !isSigned || width >= 32 || !( ( v >> ( width - 1 ) ) & 1u ) ) return static_cast<int32_t>( v );
+  return static_cast<int32_t>( v ) - static_cast<int32_t>( 1u << width );
+}
+
 // Number of bits covered by a range.
 inline int RangeWidth( const BitRange& range )
 {
